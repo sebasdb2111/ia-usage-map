@@ -45,9 +45,7 @@ function LimitCard({ l }: { l: LimitView }) {
     <Card title={l.label}>
       <Stack gap="xs">
         <Row justify="between" align="center">
-          <Badge tone={l.tone}>
-            {l.icon} {l.statusLabel}
-          </Badge>
+          <Badge tone={l.tone}>{l.statusLabel}</Badge>
           <Text weight="semibold">{pct(l.percent)} used</Text>
         </Row>
         <Progress label={`Used: ${pct(l.percent)}`} value={Math.min(100, l.percent)} />
