@@ -1,8 +1,8 @@
 {
   "manifestVersion": 2,
-  "id": "usage-map",
-  "name": "Usage Map",
-  "version": "0.2.1",
+  "id": "ia-usage-map",
+  "name": "IA Usage Map",
+  "version": "0.2.2",
   "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings and your Claude Code and Gemini CLI sessions: no token, no probes.",
   "license": "MIT",
   "author": {
@@ -14,7 +14,7 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "The Usage panel with three example Claude limits, from on track to will hit the limit, beside the status bar text."
+    "alt": "IA Usage Map: the Usage panel with three example Claude limits, from on track to will hit the limit, beside the status bar text."
   },
   "screenshots": [
     {
@@ -24,19 +24,19 @@
     },
     {
       "path": "assets/screenshots/map.png",
-      "alt": "The usage map in the browser: Claude's limit cards with forecast charts, token totals, the active session and alerts. Example data.",
-      "caption": "The full map: limits, totals and what is running now.",
+      "alt": "The usage map with example limits for Claude and Codex, each with its forecast chart, token totals and the active session.",
+      "caption": "Every limit and your usage, live in the browser.",
       "theme": "dark"
     },
     {
       "path": "assets/screenshots/sessions.png",
-      "alt": "The usage map in light theme: a treemap of example projects and sessions sized by tokens, and the sessions table.",
-      "caption": "Where your usage goes, by project and session.",
+      "alt": "Light theme: usage over time stacked by provider in brand colours, and a treemap of example projects and sessions.",
+      "caption": "Claude and Gemini, each in its own colour.",
       "theme": "light"
     },
     {
       "path": "assets/screenshots/map-es.png",
-      "alt": "El mapa de uso en español con los límites de Claude y Codex de ejemplo, los totales y el consumo en el tiempo.",
+      "alt": "El mapa de uso en español, filtrado por Claude: límites de ejemplo con su previsión, totales y la sesión activa.",
       "caption": "También en español."
     }
   ],
@@ -64,15 +64,11 @@
     "commands": [
       {
         "id": "open",
-        "title": "Usage Map: show the usage limits panel"
-      },
-      {
-        "id": "open-map",
-        "title": "Usage Map: open the full usage map in the browser"
+        "title": "IA Usage Map: show the usage limits panel"
       },
       {
         "id": "refresh",
-        "title": "Usage Map: read the usage limits now"
+        "title": "IA Usage Map: read the usage limits now"
       }
     ],
     "statusBarItems": [
@@ -80,7 +76,7 @@
         "id": "limits",
         "text": "Usage …",
         "icon": "gauge",
-        "tooltip": "Usage Map is starting",
+        "tooltip": "IA Usage Map is starting",
         "command": "open"
       }
     ],

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Fictional usage data, for screenshots and for trying the map without your own history: a week of
-// Claude Code transcripts for a few made-up projects, and Orca usage readings for Claude and Codex.
+// Claude Code and Gemini CLI sessions for a few made-up projects, and Orca usage readings for Claude
+// and Codex.
 // Nothing in it comes from a real account. Run it, then start the server on it:
 //
 //   node scripts/demo-data.mjs /tmp/usage-demo
-//   CLAUDE_PROJECTS_DIR=/tmp/usage-demo/projects \
+//   CLAUDE_PROJECTS_DIR=/tmp/usage-demo/projects GEMINI_SESSIONS_DIR=/tmp/usage-demo/gemini \
 //   USAGE_MAP_ORCA_READINGS=/tmp/usage-demo/orca-usage-readings.json \
 //   USAGE_MAP_DATA_DIR=/tmp/usage-demo/data node app/server.mjs --port 4399
 //
@@ -164,6 +165,32 @@ const live = session('acme-storefront', NOW - 25 * MIN, 9, 'claude-opus-5-5')
 write(path.join(live.dir, `${live.id}.jsonl`), live.lines)
 sessions++
 
+// Gemini CLI: a session file per session, <project>/chats/session-*.jsonl, a header line and then
+// a line per message, the model's with its token counts.
+const GEMINI_PROMPTS = ['Summarise the open issues labelled bug', 'Draft release notes for 2.4', 'Translate the onboarding emails to Spanish', 'Find dead code in the utils folder']
+let geminiSessions = 0
+for (let d = 6; d >= 0; d--) {
+  if (rnd() < 0.35) continue
+  for (let s = 0, n = int(1, 2); s < n; s++) {
+    const project = pick(['docs-site', 'billing-api', 'design-system'])
+    const id = uuid()
+    let ts = NOW - d * DAY - int(1, 8) * HOUR
+    if (ts > NOW - 10 * MIN) ts = NOW - int(40, 90) * MIN
+    const lines = [{ sessionId: id, projectHash: hex(16), startTime: new Date(ts).toISOString(), lastUpdated: new Date(ts).toISOString(), kind: 'main' }]
+    for (let p = 0, np = int(2, 6); p < np; p++) {
+      lines.push({ id: uuid(), timestamp: new Date(ts).toISOString(), type: 'user', content: [{ text: pick(GEMINI_PROMPTS) }] })
+      ts += int(5, 40) * 1000
+      const input = int(8_000, 90_000)
+      const cached = Math.round(input * rnd() * 0.7)
+      lines.push({ id: uuid(), timestamp: new Date(ts).toISOString(), type: 'gemini', content: 'Done.', tokens: { input, output: int(200, 3_000), cached, thoughts: int(0, 2_500), tool: 0, total: 0 }, model: rnd() < 0.6 ? 'gemini-3.8-flash' : 'gemini-3.1-pro' })
+      ts += int(1, 6) * MIN
+    }
+    const stamp = new Date(lines[0].startTime).toISOString().slice(0, 16).replace(':', '-')
+    write(path.join(out, 'gemini', project, 'chats', `session-${stamp}-${hex(8)}.jsonl`), lines)
+    geminiSessions++
+  }
+}
+
 // Orca's usage readings: each series' points are [seconds, percent, reset in seconds].
 function series(windowMinutes, startAgoMs, curve) {
   const start = NOW - startAgoMs
@@ -186,4 +213,4 @@ const readings = {
 }
 fs.writeFileSync(path.join(out, 'orca-usage-readings.json'), JSON.stringify(readings))
 fs.mkdirSync(path.join(out, 'data'), { recursive: true })
-console.log(`${sessions} sessions in ${ROOT}, readings in ${path.join(out, 'orca-usage-readings.json')}`)
+console.log(`${sessions} Claude Code and ${geminiSessions} Gemini CLI sessions in ${out}, readings in ${path.join(out, 'orca-usage-readings.json')}`)

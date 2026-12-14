@@ -7,6 +7,7 @@
 // key itself, so a half-finished translation still renders.
 
 export const en = {
+  'panel.openHere': 'Open {url} in your browser.',
   'timeline.subOne': 'Tokens per {bucket}, stacked by project',
   'limits.notRecorded': "Orca doesn't record {provider}'s usage limits, so there is no forecast. Its usage is below.",
   'fmt.billions': '{n} B',
@@ -46,7 +47,7 @@ export const en = {
   'provider.noUsage': "Usage Map can't read {provider}'s usage history yet, so only its usage limits are shown.",
   'fmt.pct': '{n}%',
   // page and header
-  'app.title': 'Usage map',
+  'app.title': 'IA Usage Map',
   'live.connecting': 'Connecting…',
   'live.down': 'No connection to the server; retrying…',
   'live.loading': 'Loading history… {done} of {total} files',
@@ -109,12 +110,6 @@ export const en = {
   'limit.window': '5-hour window',
   'limit.week': 'Week',
   'limit.weekScoped': 'Week · {model}',
-  'limitErr.no_credentials': 'Claude Code session not found (~/.claude/.credentials.json).',
-  'limitErr.expired': 'The Claude Code session has expired; it will renew itself the next time you use Claude Code.',
-  'limitErr.unauthorized': 'Anthropic rejected the Claude Code session; it will be retried once Claude Code renews it.',
-  'limitErr.rate_limited': 'Anthropic asked to wait; it will be retried later.',
-  'limitErr.network': 'Could not reach Anthropic.',
-  'limitErr.bad_response': 'Unexpected response from Anthropic: the service may have changed.',
   'light.green': 'On track',
   'light.yellow': 'Watch your pace',
   'light.orange': 'Will hit the limit',
@@ -334,6 +329,7 @@ export const en = {
 }
 
 export const es = {
+  'panel.openHere': 'Abre {url} en tu navegador.',
   'timeline.subOne': 'Tokens por {bucket}, apilados por proyecto',
   'limits.notRecorded': 'Orca no registra los límites de uso de {provider}, así que no hay previsión. Su consumo está debajo.',
   'fmt.billions': '{n} mil M',
@@ -373,7 +369,7 @@ export const es = {
   'provider.noUsage': 'Usage Map todavía no sabe leer el historial de uso de {provider}, así que solo se muestran sus límites de uso.',
   'fmt.pct': '{n} %',
   // page and header
-  'app.title': 'Mapa de uso',
+  'app.title': 'Mapa de uso de IA',
   'live.connecting': 'Conectando…',
   'live.down': 'Sin conexión con el servidor; reintentando…',
   'live.loading': 'Cargando historial… {done} de {total} ficheros',
@@ -436,12 +432,6 @@ export const es = {
   'limit.window': 'Franja de 5 h',
   'limit.week': 'Semana',
   'limit.weekScoped': 'Semana · {model}',
-  'limitErr.no_credentials': 'No encuentro la sesión de Claude Code (~/.claude/.credentials.json).',
-  'limitErr.expired': 'La sesión de Claude Code ha caducado; se renovará sola la próxima vez que uses Claude Code.',
-  'limitErr.unauthorized': 'Anthropic ha rechazado la sesión de Claude Code; se reintentará cuando Claude Code la renueve.',
-  'limitErr.rate_limited': 'Anthropic pide esperar; se reintentará más tarde.',
-  'limitErr.network': 'No se ha podido contactar con Anthropic.',
-  'limitErr.bad_response': 'Respuesta inesperada de Anthropic: puede que el servicio haya cambiado.',
   'light.green': 'Vas bien',
   'light.yellow': 'Vigila el ritmo',
   'light.orange': 'Llegarás al tope',

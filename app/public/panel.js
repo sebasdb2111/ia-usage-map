@@ -129,14 +129,18 @@ $('#provider').addEventListener('change', e => {
   void (orca ? orca.storage.set(PROVIDER_KEY, provider) : localStorage.setItem(PROVIDER_KEY, provider))
   render(true)
 })
-// the map opens filtered to the provider shown here
+// The map opens in the browser through Orca, which asks the person first; filtered to the
+// provider shown here. Where Orca can't open it, the address is shown to copy.
 $('#open-map').addEventListener('click', async () => {
   const only = provider === 'all' ? '' : provider
-  if (!orca) return void window.open(location.origin + (only ? `/?provider=${encodeURIComponent(only)}` : ''), '_blank', 'noopener')
-  try {
-    await orca.plugin.request('map.open', { provider: only })
-  } catch {
-    if (view?.url) await orca.shell?.openExternal(view.url + (only ? `/?provider=${encodeURIComponent(only)}` : ''))
+  const url = (orca ? view?.url : location.origin) + (only ? `/?provider=${encodeURIComponent(only)}` : '')
+  if (!orca) return void window.open(url, '_blank', 'noopener')
+  const res = orca.shell ? await orca.shell.openExternal(url).catch(() => null) : null
+  if (!res?.opened && res?.reason !== 'cancelled') {
+    const note = $('#note')
+    note.hidden = false
+    note.classList.remove('error')
+    note.textContent = t('panel.openHere', { url })
   }
 })
 

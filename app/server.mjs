@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * Claude usage map — local server.
+ * IA Usage Map — local server, started by the Orca plugin's worker.
  *
- * Incrementally reads the Claude Code transcripts (~/.claude/projects/**.jsonl),
- * keeps every API call in memory and serves a page with the live map.
- * Listens on 127.0.0.1 only. Notes, marks and thresholds are saved in ~/.claude/usage-map/ (USAGE_MAP_DATA_DIR).
+ * Incrementally reads the sessions Claude Code (~/.claude/projects/**.jsonl) and Gemini CLI
+ * (~/.gemini/tmp/<project>/chats) keep on this machine, and Orca's usage readings; keeps every
+ * model call in memory and serves a page with the live map. It reads no credential and sends
+ * nothing anywhere: it listens on 127.0.0.1 only, and answers only requests for its own host
+ * names. Notes, marks, thresholds and limit samples are saved in ~/.ia-usage-map/
+ * (USAGE_MAP_DATA_DIR).
  *
- * Usage: node server.mjs [--days 7] [--port 4377]
+ * Usage: node server.mjs [--days 7] [--port 4378]
  *
  * The counting rules follow those of the session-report plugin's analyser:
  *  - one API response arrives split across several `assistant` entries with the same
@@ -49,7 +52,16 @@ const APP_VERSION = (() => {
 const PUBLIC_DIR = path.join(HERE, 'public')
 // The app's own data (notes, marks, thresholds, limit samples), kept outside
 // the app folder so it survives plugin updates.
-const DATA_DIR = process.env.USAGE_MAP_DATA_DIR || path.join(os.homedir(), '.orca-usage-map')
+const DATA_DIR = process.env.USAGE_MAP_DATA_DIR || path.join(os.homedir(), '.ia-usage-map')
+// the folder had another name before the plugin was renamed: keep its notes and history
+if (!process.env.USAGE_MAP_DATA_DIR) {
+  const before = path.join(os.homedir(), '.orca-usage-map')
+  try {
+    if (!fs.existsSync(DATA_DIR) && fs.existsSync(before)) fs.renameSync(before, DATA_DIR)
+  } catch {
+    /* it starts empty */
+  }
+}
 // Orca's own usage readings (its config folder differs per platform)
 function orcaReadingsPath() {
   if (process.env.USAGE_MAP_ORCA_READINGS) return process.env.USAGE_MAP_ORCA_READINGS
@@ -64,8 +76,6 @@ function orcaReadingsPath() {
 }
 const STATE_FILE = path.join(DATA_DIR, 'state.json')
 const LIMITS_FILE = process.env.LIMITS_FILE || path.join(DATA_DIR, 'limits.json')
-// 1: also query the account service with the token; otherwise only the plugin's readings count
-const ACCOUNT_USAGE = process.env.USAGE_MAP_ACCOUNT_USAGE === '1'
 const POLL_MS = 2000
 const IDLE_GAP_MS = 5 * 60 * 1000
 const ACTIVE_MS = 5 * 60 * 1000
@@ -1333,13 +1343,7 @@ const server = http.createServer(async (req, res) => {
       bump()
       return send(res, 200, { ok: true, thresholds: next })
     }
-    if (req.method === 'POST' && p === '/api/limits/reading') {
-      // limit readings that the plugin forwards from Claude Code
-      const b = await readBody(req)
-      const accepted = limits.ingest(b.rateLimits)
-      return send(res, accepted ? 200 : 400, accepted ? { ok: true, accepted } : { error: 'no valid readings' })
-    }
-    if (req.method === 'GET' && p === '/api/health') return send(res, 200, { app: 'orca-usage-map', version: APP_VERSION, pid: process.pid })
+    if (req.method === 'GET' && p === '/api/health') return send(res, 200, { app: 'ia-usage-map', version: APP_VERSION, pid: process.pid })
     if (req.method === 'POST' && p === '/api/shutdown') {
       // the plugin asks an older server to step aside for its own version
       send(res, 200, { ok: true })
@@ -1348,7 +1352,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/rescan') {
       poll()
-      await limits.refresh({ manual: true })
+      limits.refresh()
       return send(res, 200, { ok: true, version })
     }
     if (req.method === 'POST' && p === '/api/history') {
@@ -1380,7 +1384,7 @@ setInterval(() => {
 
 loadState()
 resetStore()
-const limits = createLimits({ file: LIMITS_FILE, onChange: bump, accountUsage: ACCOUNT_USAGE, orcaReadings: orcaReadingsPath() })
+const limits = createLimits({ file: LIMITS_FILE, onChange: bump, orcaReadings: orcaReadingsPath() })
 
 // Started by the plugin's worker: exit when that worker is gone, so no server is
 // left behind after a reload, a crash or Orca quitting.
@@ -1394,11 +1398,10 @@ if (PARENT_PID > 0)
     }
   }, 5000).unref()
 server.listen(PORT, HOST, () => {
-  console.log(`Usage map for Orca ${APP_VERSION} at http://${HOSTNAME}:${PORT}  (history: ${historyDays} day${historyDays === 1 ? '' : 's'})`)
+  console.log(`IA Usage Map ${APP_VERSION} at http://${HOSTNAME}:${PORT}  (history: ${historyDays} day${historyDays === 1 ? '' : 's'})`)
   const t0 = Date.now()
   initialLoad().then(() => {
     console.log(`Initial load: ${S.files.size} files, ${S.calls.size} calls in ${((Date.now() - t0) / 1000).toFixed(1)} s`)
   })
   setInterval(poll, POLL_MS)
-  limits.start()
 })

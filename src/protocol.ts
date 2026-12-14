@@ -52,8 +52,6 @@ declare module 'orca' {
     'limits.get': { output: LimitsView }
     /** Reads the limits again now and answers the new view. */
     'limits.refresh': { output: LimitsView }
-    /** Opens the full map in the default browser, filtered to `provider` when given. */
-    'map.open': { input: { provider?: string }; output: string }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel when the limits view changes. */

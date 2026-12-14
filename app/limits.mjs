@@ -1,24 +1,14 @@
 // Usage limits of every provider and account Orca tracks (the 5-hour window, the
-// week, per-model weekly limits...). The main source is the readings Orca keeps
-// itself (`orca-usage-readings.json`); readings handed over by the Claude Code
-// plugin and, optionally, the Anthropic service Claude Code's `/usage` reads
-// are also taken. Every reading is kept as a sample; from the samples the pace
-// is measured and the value at each window's reset forecast.
-//
-// Credential: the Claude Code session token is read on every query (Claude
-// Code refreshes it) and sent only to api.anthropic.com. It is never stored,
-// logged, returned by the local API or refreshed from here: refreshing it
-// would rotate the refresh token and could sign Claude Code out.
+// week, per-model weekly limits...), from the readings Orca keeps itself
+// (`orca-usage-readings.json`). Every reading is kept as a sample; from the
+// samples the pace is measured and the value at each window's reset forecast.
+// Nothing here reads a credential or talks to the network: the only file read
+// is Orca's readings, the only one written is this plugin's own history.
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 
-const ENDPOINT = 'https://api.anthropic.com/api/oauth/usage'
 const MIN = 60_000
 const HOUR = 60 * MIN
-const POLL_MS = 5 * MIN
-const MANUAL_GAP_MS = MIN // "Refresh now": at most one query per minute
-const MAX_BACKOFF_MS = 30 * MIN
 const KEEP_MS = 8 * 24 * HOUR
 const STALE_MS = 15 * MIN
 const WINDOW_MS = { session: 5 * HOUR, weekly: 7 * 24 * HOUR }
@@ -29,12 +19,6 @@ const RECENT_MS = { session: HOUR, weekly: 24 * HOUR }
 export const LIGHTS = { yellow: 85, orange: 100, red: 120, redNow: 95 }
 
 const ERRORS = {
-  no_credentials: 'Claude Code session not found (~/.claude/.credentials.json).',
-  expired: 'The Claude Code session has expired; it will renew itself the next time you use Claude Code.',
-  unauthorized: 'Anthropic rejected the Claude Code session; it will be retried once Claude Code renews it.',
-  rate_limited: 'Anthropic asked to wait; it will be retried later.',
-  network: 'Could not reach Anthropic.',
-  bad_response: 'Unexpected response from Anthropic: the service may have changed.',
   orca_missing: "Orca's usage readings were not found: open Orca's usage panel once so it starts recording them.",
 }
 
@@ -42,31 +26,7 @@ const PROVIDERS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', openai: 
 const providerName = p => PROVIDERS[p] || (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')
 const capitalize = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
 
-function credentialsPath() {
-  const base = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
-  return path.join(base, '.credentials.json')
-}
-
-function readToken() {
-  let o
-  try {
-    o = JSON.parse(fs.readFileSync(credentialsPath(), 'utf8')).claudeAiOauth
-  } catch {
-    return { error: 'no_credentials' }
-  }
-  if (!o || typeof o.accessToken !== 'string' || !o.accessToken) return { error: 'no_credentials' }
-  if (typeof o.expiresAt === 'number' && o.expiresAt <= Date.now()) return { error: 'expired' }
-  return { token: o.accessToken }
-}
-
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-// to the minute: the service sometimes answers 13:29:59.9 instead of 13:30
-const when = v => {
-  const t = typeof v === 'string' ? Date.parse(v) : NaN
-  return Number.isFinite(t) ? Math.round(t / MIN) * MIN : null
-}
-const scopeName = s => (typeof s === 'string' ? s : s && typeof s.display_name === 'string' ? s.display_name : null)
-
 // A limit's display label, from its key, so labels stored by an earlier
 // version (or in another language) never leak through.
 function labelOf(l) {
@@ -118,39 +78,7 @@ function parseOrcaReadings(raw) {
   return out
 }
 
-// Service response → [{key, group, percent, resets_at}]
-function normalize(body) {
-  if (!body || typeof body !== 'object') return null
-  const out = []
-  if (Array.isArray(body.limits)) {
-    for (const l of body.limits) {
-      const group = l && (l.group === 'session' || l.group === 'weekly') ? l.group : null
-      const percent = num(l?.percent_precise) ?? num(l?.percent)
-      if (!group || percent === null) continue
-      const model = scopeName(l.scope?.model)
-      const surface = scopeName(l.scope?.surface)
-      out.push({
-        key: [String(l.kind || group), model, surface].filter(Boolean).join(':'),
-        group,
-        percent,
-        resets_at: when(l.resets_at),
-      })
-    }
-  }
-  if (!out.length) {
-    // older shape: five_hour / seven_day
-    for (const [k, group] of [
-      ['five_hour', 'session'],
-      ['seven_day', 'weekly'],
-    ]) {
-      const w = body[k]
-      const percent = num(w?.utilization_precise) ?? num(w?.utilization)
-      if (percent !== null) out.push({ key: k, group, percent, resets_at: when(w.resets_at) })
-    }
-  }
-  if (!out.length) return null
-  return out.sort((a, b) => rankOf(a) - rankOf(b))
-}
+
 
 // Pace and forecast of one limit from its samples. `at` is when the current %
 // was measured; the forecast starts from that point.
@@ -216,32 +144,17 @@ function project(l, samples, at, now) {
   }
 }
 
-// Readings Claude Code hands to plugins (`$.session.usage().rateLimits`): the
-// 5-hour window and the week, no token. Stored under the same keys as the
-// service's, so both sources form a single series.
-const NATIVE = {
-  five_hour: { key: 'session', group: 'session' },
-  seven_day: { key: 'weekly_all', group: 'weekly' },
-}
 function rankOf(l) {
   const provider = l.provider === 'claude' || !l.provider ? 0 : 1
   const kind = l.group === 'session' ? 0 : l.model || (!l.provider && l.key.includes(':')) ? 2 : 1
   return provider * 10 + kind
 }
 
-// accountUsage: also query the account service with the Claude Code token
-// (adds the per-model limits and keeps updating while Claude Code is idle).
-// Without it, only the readings the plugin hands over count.
 // orcaReadings: path of Orca's usage readings file, polled for changes.
-export function createLimits({ file, onChange = () => {}, accountUsage = false, orcaReadings = null }) {
+export function createLimits({ file, onChange = () => {}, orcaReadings = null }) {
   let samples = []
   let current = null // {limits: [{key, group, percent, resets_at, at}]}
   let error = null
-  let lastTry = 0
-  let nextAt = 0
-  let delay = POLL_MS
-  let timer = null
-  let inFlight = null
 
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -292,75 +205,12 @@ export function createLimits({ file, onChange = () => {}, accountUsage = false, 
     save()
   }
 
-  async function fetchNow() {
-    lastTry = Date.now()
-    const { token, error: tokErr } = readToken()
-    if (tokErr) {
-      setError(tokErr)
-      delay = POLL_MS
-      return
-    }
-    let res
-    try {
-      res = await fetch(ENDPOINT, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'anthropic-beta': 'oauth-2025-04-20',
-          Accept: 'application/json',
-          'User-Agent': 'claude-usage-map',
-        },
-        signal: AbortSignal.timeout(15_000),
-      })
-    } catch {
-      setError('network')
-      delay = Math.min(delay * 2, MAX_BACKOFF_MS)
-      return
-    }
-    if (res.status === 401 || res.status === 403) {
-      setError('unauthorized')
-      delay = POLL_MS
-      return
-    }
-    if (res.status === 429 || res.status >= 500) {
-      setError(res.status === 429 ? 'rate_limited' : 'network')
-      delay = Math.min(delay * 2, MAX_BACKOFF_MS)
-      return
-    }
-    let limits = null
-    try {
-      limits = res.ok ? normalize(await res.json()) : null
-    } catch {
-      limits = null
-    }
-    if (!limits) {
-      setError('bad_response')
-      delay = POLL_MS
-      return
-    }
-    record(limits, Date.now())
-    setError(null)
-    delay = POLL_MS
-  }
 
-  function schedule() {
-    clearTimeout(timer)
-    nextAt = Date.now() + delay
-    timer = setTimeout(() => refresh(), delay)
-  }
 
-  // Queries the service now (unless a query is in flight) and schedules the next.
-  function refresh({ manual = false } = {}) {
-    if (!accountUsage) return Promise.resolve()
-    if (inFlight) return inFlight
-    if (manual && Date.now() - lastTry < MANUAL_GAP_MS) return Promise.resolve()
-    inFlight = fetchNow()
-      .catch(() => setError('network'))
-      .finally(() => {
-        inFlight = null
-        schedule()
-        onChange()
-      })
-    return inFlight
+  // "Refresh now": reads Orca's readings again, even if the file looks unchanged.
+  function refresh() {
+    orcaMtime = 0
+    readOrca()
   }
 
   // Orca's readings: every point it kept goes into the history, and the latest
@@ -410,35 +260,17 @@ export function createLimits({ file, onChange = () => {}, accountUsage = false, 
     setInterval(readOrca, 15_000).unref?.()
   }
 
-  // Readings from Claude Code: [{kind, percentUsed, resetsAt}]. Returns how
-  // many were accepted.
-  function ingest(readings) {
-    if (!Array.isArray(readings)) return 0
-    const limits = []
-    for (const r of readings.slice(0, 10)) {
-      const n = r && NATIVE[r.kind]
-      const percent = num(r?.percentUsed)
-      if (!n || percent === null || percent < 0 || percent > 1000) continue
-      limits.push({ ...n, percent, resets_at: when(r.resetsAt) })
-    }
-    if (!limits.length) return 0
-    record(limits, Date.now())
-    onChange()
-    return limits.length
-  }
 
   function view() {
     const now = Date.now()
     const limits = current?.limits || []
     const newest = limits.reduce((m, l) => Math.max(m, l.at || 0), 0) || null
     const stale = !newest || now - newest > STALE_MS
-    // a service failure only matters when no other source has recent readings
+    // a problem only matters when there are no recent readings
     const shownError = error && (stale || !limits.length) ? error : null
     return {
       fetched_at: newest,
-      next_at: accountUsage ? nextAt || null : null,
       stale,
-      account_usage: accountUsage,
       error: shownError,
       error_text: shownError ? ERRORS[shownError] : null,
       lights: LIGHTS,
@@ -447,5 +279,5 @@ export function createLimits({ file, onChange = () => {}, accountUsage = false, 
     }
   }
 
-  return { start: () => refresh(), refresh, ingest, view }
+  return { refresh, view }
 }

@@ -1,7 +1,8 @@
-// Usage Map worker. It starts the map server (app/server.mjs) with the Node.js that runs this
-// worker, reads its forecast every minute, paints the traffic light in Orca's status bar, sends a
-// notification when a limit gets worse, and answers the panel. The forecast itself is computed by
+// IA Usage Map worker. It starts the map server (app/server.mjs) with the Node.js that runs this
+// worker, reads its forecast every 20 seconds, paints the traffic light in Orca's status bar, sends
+// a notification when a limit gets worse, and answers the panel. The forecast itself is computed by
 // the server (app/limits.mjs) from Orca's own usage readings; this file only words and draws it.
+// The map opens in the browser from the panel, through Orca's own shell.openExternal.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -177,11 +178,12 @@ function compareVersions(a: string, b: string): number {
 async function ensureServer(orca: OrcaWorkerApi): Promise<void> {
   try {
     const health = await getJson<{ app?: string; version?: string }>('/api/health')
-    if (health.app !== 'orca-usage-map') {
+    // 'orca-usage-map': this plugin's server before it was renamed
+    if (health.app !== 'ia-usage-map' && health.app !== 'orca-usage-map') {
       view = { ...view, state: 'error', message: `Port ${cfg.port} is taken by another program: change the port in the plugin's settings.` }
       return
     }
-    if (!myVersion || compareVersions(String(health.version ?? '0'), myVersion) >= 0) return
+    if (health.app === 'ia-usage-map' && (!myVersion || compareVersions(String(health.version ?? '0'), myVersion) >= 0)) return
     await fetch(base() + '/api/shutdown', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' },
@@ -194,12 +196,7 @@ async function ensureServer(orca: OrcaWorkerApi): Promise<void> {
   }
   if (child && child.exitCode === null) return
   const proc = spawn(process.execPath, [SERVER, '--port', String(cfg.port), '--days', String(cfg.days)], {
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: '1', // when this worker runs on Orca's own binary
-      USAGE_MAP_HOSTNAME: cfg.hostname,
-      USAGE_MAP_PARENT_PID: String(process.pid),
-    },
+    env: serverEnv(),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child = proc
@@ -212,6 +209,19 @@ async function ensureServer(orca: OrcaWorkerApi): Promise<void> {
   proc.on('exit', () => {
     if (child === proc) child = null
   })
+}
+
+// The server gets only what it needs from the environment, not all of Orca's: where the person's
+// home and config folders are, the overrides it documents, and how it was started.
+const PASS_ENV = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'TZ',
+  'CLAUDE_PROJECTS_DIR', 'GEMINI_SESSIONS_DIR', 'USAGE_MAP_DATA_DIR', 'USAGE_MAP_ORCA_READINGS']
+function serverEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const k of PASS_ENV) if (process.env[k]) env[k] = process.env[k] as string
+  env.ELECTRON_RUN_AS_NODE = '1' // when this worker runs on Orca's own binary
+  env.USAGE_MAP_HOSTNAME = cfg.hostname
+  env.USAGE_MAP_PARENT_PID = String(process.pid)
+  return env
 }
 
 async function refresh(orca: OrcaWorkerApi): Promise<LimitsView> {
@@ -243,7 +253,7 @@ async function paint(orca: OrcaWorkerApi): Promise<void> {
   const worst = [...view.limits].sort((a, b) => LIGHT[b.status].rank - LIGHT[a.status].rank)[0]
   const tooltip = (
     view.state !== 'ok'
-      ? (view.message ?? 'Usage Map')
+      ? (view.message ?? 'IA Usage Map')
       : worst
         ? `${worst.label}: ${worst.statusLabel}. ${worst.projection ?? ''}`
         : 'No usage readings yet'
@@ -294,8 +304,8 @@ async function openPanel(): Promise<string> {
   try {
     const list = JSON.parse(await run(cli, ['plugin', 'list', '--json'])) as unknown
     const rows: Array<Record<string, unknown>> = Array.isArray(list) ? list : ((list as { plugins?: Array<Record<string, unknown>> }).plugins ?? [])
-    const mine = rows.find(r => String(r.pluginKey ?? r.key ?? '').endsWith('.usage-map') || r.id === 'usage-map')
-    const key = String(mine?.pluginKey ?? mine?.key ?? 'local.usage-map')
+    const mine = rows.find(r => String(r.pluginKey ?? r.key ?? '').endsWith('.ia-usage-map') || r.id === 'ia-usage-map')
+    const key = String(mine?.pluginKey ?? mine?.key ?? 'local.ia-usage-map')
     await run(cli, ['plugin', 'open', key, '--panel', PANEL_ID, '--json'])
     return 'Usage panel opened.'
   } catch {
@@ -303,42 +313,15 @@ async function openPanel(): Promise<string> {
   }
 }
 
-// The full map in the default browser: the system opener, detached.
-function openMap(provider = ''): Promise<string> {
-  const only = /^[a-z0-9-]{1,30}$/.test(provider) ? provider : ''
-  const url = pageUrl() + (only ? `/?provider=${only}` : '')
-  const [cmd, args] =
-    process.platform === 'darwin'
-      ? ['open', [url]]
-      : process.platform === 'win32'
-        ? ['cmd', ['/c', 'start', '', url]]
-        : ['xdg-open', [url]]
-  return new Promise(resolve => {
-    try {
-      const p = spawn(cmd as string, args as string[], { detached: true, stdio: 'ignore' })
-      p.on('error', () => resolve(`Could not open the browser; open ${url}`))
-      p.unref()
-      setTimeout(() => resolve(`Map opened in the browser: ${url}`), 300)
-    } catch {
-      resolve(`Could not open the browser; open ${url}`)
-    }
-  })
-}
-
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   await readConfig(orca)
   view = { ...view, url: pageUrl() }
   orca.panels.handle('limits.get', async () => (view.state === 'ok' ? view : await refresh(orca)))
   orca.panels.handle('limits.refresh', async () => refresh(orca))
-  orca.panels.handle('map.open', async input => openMap(typeof input?.provider === 'string' ? input.provider : ''))
   orca.commands.register('open', async () => openPanel())
-  orca.commands.register('open-map', async () => {
-    await refresh(orca)
-    return openMap()
-  })
   orca.commands.register('refresh', async () => {
     const v = await refresh(orca)
-    return v.state === 'ok' ? statusText(v.limits) || 'No usage readings yet.' : (v.message ?? 'Usage Map is starting.')
+    return v.state === 'ok' ? statusText(v.limits) || 'No usage readings yet.' : (v.message ?? 'IA Usage Map is starting.')
   })
   orca.settings.onDidChange(() => void readConfig(orca).then(() => refresh(orca)))
   // agents working is when usage moves: refresh then too, at most every 10 s

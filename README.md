@@ -1,12 +1,12 @@
-# Usage Map for Orca
+# IA Usage Map for Orca
 
-![Usage Map: the Usage panel and the status bar text, with example data](assets/cover.png)
+![IA Usage Map: the Usage panel and the status bar text, with example data](assets/cover.png)
 
-**Know before you run out.** Usage Map forecasts your AI usage limits at your current pace, and shows
+**Know before you run out.** IA Usage Map forecasts your AI usage limits at your current pace, and shows
 the result as a traffic light in Orca's status bar. It also adds a summary panel and a live map of
 where your usage goes.
 
-Orca already shows how much of each limit you have used. Usage Map answers the next question: *at the
+Orca already shows how much of each limit you have used. IA Usage Map answers the next question: *at the
 pace you are going, will you hit the limit before it resets, and how much can you still spend?* That is
 the question that matters in a week of intensive work, when the weekly limit would otherwise run out a
 day before it resets.
@@ -55,17 +55,17 @@ week), so a burst of intensive work shows up straight away.
 - **Limits** come from the usage readings Orca records itself (`orca-usage-readings.json` in Orca's config
   folder), for every provider and account Orca tracks. No token is read, no request is sent to any
   provider, and no quota is spent. That file is internal to Orca and undocumented: if a future Orca
-  changes it, Usage Map says so and stops updating until it is adapted.
+  changes it, IA Usage Map says so and stops updating until it is adapted.
 - **Token usage, sessions and the map** come from the sessions your coding agents keep on this machine:
   - **Claude Code**: `~/.claude/projects`;
   - **Gemini CLI**: `~/.gemini/tmp/<project>/chats`.
 
-  Usage Map shows every provider it finds in the provider filter, in the panel and on the map. A provider
+  IA Usage Map shows every provider it finds in the provider filter, in the panel and on the map. A provider
   Orca records limits for but whose sessions it can't read yet (such as Codex) shows its limits only.
   Orca doesn't record Gemini's limits, so Gemini shows its usage but no forecast.
 - **What it needs:** the agents and Orca on the same machine. Sessions run on another host (SSH or WSL
-  workspaces) stay on that host, where Usage Map can't read them. The session files of Claude Code and
-  Gemini CLI are internal to those tools: if one changes its format, Usage Map stops counting it until it
+  workspaces) stay on that host, where IA Usage Map can't read them. The session files of Claude Code and
+  Gemini CLI are internal to those tools: if one changes its format, IA Usage Map stops counting it until it
   is adapted.
 
 ## Requirements
@@ -75,7 +75,7 @@ week), so a burst of intensive work shows up straight away.
 
 ## Install
 
-From Orca's community catalog: Settings → Plugins, search for **Usage Map**. Or from this repository:
+From Orca's community catalog: Settings → Plugins, search for **IA Usage Map**. Or from this repository:
 
 ```sh
 orca plugin install https://github.com/sebasdb2111/ia-usage-map
@@ -87,33 +87,43 @@ Orca shows the access the plugin asks for, and you approve it. It asks for:
 - desktop notifications;
 - agent status changes, which it uses to refresh while agents work.
 
-As a `trusted-worker` plugin, it runs with your user account's access to the machine. It uses that access
-to start the local map server and to read the files above.
+As a `trusted-worker` plugin it runs on the machine of whoever installs it, as that person's user,
+with that user's access. What it does with that access is listed under [Security and privacy](#security-and-privacy).
 
 ## Settings
 
-Under Orca → Settings → Plugins → Usage Map:
+Under Orca → Settings → Plugins → IA Usage Map:
 
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | Notify when a limit gets worse | on | Desktop notification when a limit turns orange or red |
 | Map port | 4378 | Local port of the map page |
 | Map hostname | `usage-map.localhost` | Name the page is served under; any `*.localhost` name works with no setup |
-| Days of history | 7 | Days of Claude Code transcripts the map loads |
+| Days of history | 7 | Days of Claude Code and Gemini CLI sessions the map loads |
 
 ## Commands
 
-- **Usage Map: show the usage limits panel**: also runs when you click the status bar item.
-- **Usage Map: open the full usage map in the browser**
-- **Usage Map: read the usage limits now**
+- **IA Usage Map: show the usage limits panel**: also runs when you click the status bar item.
+- **IA Usage Map: read the usage limits now**
 
-## Privacy
+The full map opens from the panel's button, through Orca, which asks before opening the browser.
 
-- **Local only:** the map server listens on `127.0.0.1` only. It rejects requests with another `Host`
-  header, and writes that lack the page's own header.
-- **No internet:** nothing is sent anywhere, and the page loads nothing from the internet.
-- **What it stores:** notes, marks, thresholds and limit samples go to `~/.orca-usage-map/`.
-- **No leftover server:** the server exits by itself when the plugin's worker stops.
+## Security and privacy
+
+Everything runs on the machine where Orca is installed, as the user who installed the plugin. Nothing
+reaches the author or anyone else.
+
+| | What IA Usage Map does |
+| :--- | :--- |
+| **Reads** | Orca's usage readings (`orca-usage-readings.json` in Orca's config folder); Claude Code's sessions (`~/.claude/projects`); Gemini CLI's sessions (`~/.gemini/tmp/<project>/chats`). Only to count tokens and show them on this machine. |
+| **Never reads** | Credentials, tokens or keys of any provider, or any other file. |
+| **Writes** | Only its own folder, `~/.ia-usage-map/`: notes, marks, thresholds and limit samples. And its own Orca settings and storage. |
+| **Network** | None to the internet: no requests, no telemetry, and the page loads nothing from outside. The map server listens on `127.0.0.1` only, answers only requests for its own host names (no DNS rebinding) and accepts writes only from its own page. |
+| **Processes** | One: the map server (`app/server.mjs`), on the same Node.js that runs the worker, with only the environment variables it needs. It exits by itself when the worker stops. The worker also runs Orca's own CLI (`orca plugin open`) to show its panel when you click the status bar item, since Orca has no host call for that. |
+| **Browser** | Opened only from the panel's button, with Orca's `shell.openExternal`, which asks first. |
+
+The code is plain JavaScript and TypeScript, with no build step and no runtime dependencies, so what
+runs is what is in this repository.
 
 ## Development
 
@@ -132,6 +142,7 @@ way: nothing in them comes from a real account.
 | :--- | :--- |
 | `orca-plugin.json` | Manifest: capabilities, commands, status bar item, panel, settings |
 | `src/worker.ts` | Starts the map server, words the forecast, paints the status bar, sends notifications |
+| `scripts/demo-data.mjs` | Fictional data for demos and screenshots |
 | `src/protocol.ts` | The panel ↔ worker contract |
 | `app/server.mjs` | Map server, with no dependencies |
 | `app/limits.mjs` | Orca readings, pace and forecast |
