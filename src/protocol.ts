@@ -42,6 +42,8 @@ export type LimitsView = {
   limits: LimitView[]
   /** the full map's address */
   url: string
+  /** the map server's /api/limits answer as it came, for the panel's charts; null before the first one */
+  raw: unknown
 }
 
 declare module 'orca' {
@@ -50,6 +52,8 @@ declare module 'orca' {
     'limits.get': { output: LimitsView }
     /** Reads the limits again now and answers the new view. */
     'limits.refresh': { output: LimitsView }
+    /** Opens the full map in the default browser. */
+    'map.open': { output: string }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel when the limits view changes. */

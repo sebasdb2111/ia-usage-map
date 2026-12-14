@@ -12,7 +12,7 @@ import type { LimitStatus, LimitView, LimitsView } from './protocol'
 
 const SERVER = fileURLToPath(new URL('../app/server.mjs', import.meta.url))
 const MANIFEST = fileURLToPath(new URL('../orca-plugin.json', import.meta.url))
-const TICK_MS = 60_000
+const TICK_MS = 20_000 // the panel says "every 20 s": keep both in step
 const STATUS_ID = 'limits'
 const PANEL_ID = 'limits'
 
@@ -129,7 +129,7 @@ type Config = { port: number; days: number; hostname: string; notify: boolean }
 let cfg: Config = { port: 4378, days: 7, hostname: 'usage-map.localhost', notify: true }
 let child: ChildProcess | null = null
 let timer: ReturnType<typeof setInterval> | null = null
-let view: LimitsView = { state: 'starting', message: 'Starting the map server…', updatedAt: null, isStale: false, providers: [], limits: [], url: '' }
+let view: LimitsView = { state: 'starting', message: 'Starting the map server…', updatedAt: null, isStale: false, providers: [], limits: [], url: '', raw: null }
 let lastSig = ''
 const myVersion = (() => {
   try {
@@ -217,7 +217,8 @@ async function ensureServer(orca: OrcaWorkerApi): Promise<void> {
 async function refresh(orca: OrcaWorkerApi): Promise<LimitsView> {
   const now = Date.now()
   try {
-    const d = await getJson<{ fetched_at: number | null; stale: boolean; error_text: string | null; providers?: string[]; limits: ServerLimit[] }>('/api/limits')
+    type ServerView = { fetched_at: number | null; stale: boolean; error_text: string | null; providers?: string[]; limits: ServerLimit[] }
+    const d = await getJson<ServerView>('/api/limits')
     const limits = d.limits.map(l => limitView(l, now))
     view = {
       state: 'ok',
@@ -227,6 +228,7 @@ async function refresh(orca: OrcaWorkerApi): Promise<LimitsView> {
       providers: d.providers ?? [...new Set(limits.map(l => l.provider))],
       limits,
       url: pageUrl(),
+      raw: d,
     }
   } catch {
     await ensureServer(orca)
@@ -327,6 +329,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   view = { ...view, url: pageUrl() }
   orca.panels.handle('limits.get', async () => (view.state === 'ok' ? view : await refresh(orca)))
   orca.panels.handle('limits.refresh', async () => refresh(orca))
+  orca.panels.handle('map.open', async () => openMap())
   orca.commands.register('open', async () => openPanel())
   orca.commands.register('open-map', async () => {
     await refresh(orca)

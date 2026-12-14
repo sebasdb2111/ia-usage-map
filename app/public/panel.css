@@ -1,0 +1,60 @@
+/* The Orca panel. Surfaces and text follow Orca's theme (--orca-*); the chart and the traffic
+   light keep the map's validated palette, with its light and dark steps (styles.css). */
+:root {
+  color-scheme: light;
+  --surface-1: var(--orca-card, #ffffff);
+  --text-primary: var(--orca-foreground, #191919);
+  --text-secondary: var(--orca-muted-foreground, #666666);
+  --border: var(--orca-border, rgba(11, 11, 11, 0.10));
+  /* grid and axis greys mixed from the theme's text colour: they keep their contrast on any Orca theme */
+  --grid: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --axis: color-mix(in srgb, var(--text-primary) 38%, transparent);
+  --other: #a3a3a3;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+}
+:root.dark {
+  color-scheme: dark;
+  --surface-1: var(--orca-card, #191919);
+  --text-primary: var(--orca-foreground, #efefef);
+  --text-secondary: var(--orca-muted-foreground, #9c9c9c);
+  --border: var(--orca-border, rgba(255, 255, 255, 0.10));
+  --other: #6b6b6b;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  padding: 12px;
+  font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
+  color: var(--text-primary);
+  background: var(--orca-background, transparent);
+  display: grid;
+  gap: 12px;
+}
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bar h2 { margin: 0; font-size: 14px; font-weight: 600; }
+button, select {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: var(--orca-radius, 8px); padding: 5px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--text-secondary); }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--orca-ring, #257de0); outline-offset: 1px; }
+button.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+button.ghost:hover { color: var(--text-primary); border-color: var(--border); }
+button.primary { width: 100%; padding: 8px 10px; font-weight: 600; }
+select { width: 100%; }
+.cards { display: grid; gap: 10px; }
+.cards .limit { background: var(--surface-1); }
+.note { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-secondary); }
+.note.error { border-color: var(--critical); color: var(--text-primary); }
+.sub { margin: -6px 0 0; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; cursor: help; }
+.sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; }
+.sub.stale .dot { background: var(--warning); }
+#legend { justify-content: center; }
+.foot { margin: 0; color: var(--text-secondary); font-size: 11.5px; }
+/* the status drops below the name when both don't fit on one line */
+.limit-h { flex-wrap: wrap; row-gap: 4px; }
+.limit-h h3 { flex: 1 1 150px; }

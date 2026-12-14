@@ -407,7 +407,7 @@ export function createLimits({ file, onChange = () => {}, accountUsage = false, 
   }
   if (orcaReadings) {
     readOrca()
-    setInterval(readOrca, 30_000).unref?.()
+    setInterval(readOrca, 15_000).unref?.()
   }
 
   // Readings from Claude Code: [{kind, percentUsed, resetsAt}]. Returns how

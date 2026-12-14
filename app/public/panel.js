@@ -1,0 +1,131 @@
+// The Orca panel: the same limit cards as the map page, in Orca's right sidebar. Inside Orca it
+// talks to the plugin's worker through `window.orca`; opened from the map server (/panel.html) it
+// reads /api/limits itself, which is how it is previewed while developing.
+import { setLang, t } from './i18n.js'
+import { el, legendLine, limitCard, limitsError, providerName, rel } from './limit-card.js'
+
+const orca = globalThis.orca ?? null
+const $ = sel => document.querySelector(sel)
+const PROVIDER_KEY = 'panel.provider'
+const CHART_WIDTH = 320 // narrower than the map's 360: larger axis text in a sidebar
+
+let view = null // what the worker last sent: { state, message, url, raw }
+let provider = 'all'
+let painted = ''
+
+// Orca's language when it is Spanish, English otherwise
+const lang = setLang(String(orca?.locale ?? navigator.language ?? 'en').toLowerCase().startsWith('es') ? 'es' : 'en')
+document.documentElement.lang = lang
+for (const [sel, key] of [['#title', 'limits.title'], ['#refresh', 'btn.refresh'], ['#open-map', 'panel.openMap'], ['#foot', 'panel.foot']])
+  $(sel).textContent = t(key)
+$('#provider').setAttribute('aria-label', t('filter.provider'))
+$('#sub').title = t('panel.liveHint')
+// one legend for every card; the forecast's colour follows each card's status
+$('#legend').append(
+  el('span', {}, legendLine('stroke:var(--text-primary)'), t('legend.actual')),
+  el('span', {}, legendLine('stroke:var(--text-secondary)', '6 4'), t('legend.forecast')),
+  el('span', {}, legendLine('stroke:var(--axis)', '1.5 3.5'), t('legend.even')),
+)
+
+// Theme: Orca puts `light`/`dark` on <html>; the preview follows the system.
+const setDark = dark => document.documentElement.classList.toggle('dark', dark)
+if (orca) orca.on('theme', ({ colorScheme }) => setDark(colorScheme === 'dark'))
+else setDark(matchMedia('(prefers-color-scheme: dark)').matches)
+
+// Hover tooltip of the charts
+const tip = $('#tooltip')
+const tooltip = {
+  show(evt, build) {
+    tip.replaceChildren(...build())
+    tip.hidden = false
+    const pointer = evt.clientX !== undefined && evt.type !== 'focus'
+    const r = pointer ? null : evt.target.getBoundingClientRect()
+    const x = pointer ? evt.clientX : r.left + r.width / 2
+    const y = pointer ? evt.clientY : r.top
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, x - tip.offsetWidth / 2)) + 'px'
+    tip.style.top = (y - tip.offsetHeight - 12 < 8 ? y + 16 : y - tip.offsetHeight - 12) + 'px'
+  },
+  hide() {
+    tip.hidden = true
+  },
+}
+
+function render(force = false) {
+  const d = view?.raw ?? null
+  // the live line is kept current on every call; the cards only when their data changed
+  const sub = $('#sub')
+  sub.hidden = !d?.fetched_at
+  sub.classList.toggle('stale', !!d?.stale)
+  if (d?.fetched_at) $('#sub-text').textContent = t(d.stale ? 'panel.liveStale' : 'panel.live', { when: rel(d.fetched_at) })
+  const minute = Math.floor(Date.now() / 60000)
+  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
+  if (!force && sig === painted) return
+  painted = sig
+
+  const note = $('#note')
+  const problem = !view ? t('limits.checking') : view.state === 'starting' ? t('panel.starting') : view.state === 'error' ? view.message || t('panel.unavailable') : d ? limitsError(d) : null
+  note.hidden = !problem
+  note.textContent = problem || ''
+  note.classList.toggle('error', view?.state === 'error')
+
+
+  const providers = d?.providers ?? []
+  const select = $('#provider')
+  select.hidden = providers.length < 2
+  if (!providers.includes(provider)) provider = 'all'
+  select.replaceChildren(
+    el('option', { value: 'all', text: t('filter.allProviders') }),
+    ...providers.map(p => el('option', { value: p, text: providerName(p) })),
+  )
+  select.value = provider
+
+  const limits = (d?.limits ?? []).filter(l => provider === 'all' || (l.provider || 'claude') === provider)
+  tooltip.hide()
+  $('#cards').replaceChildren(
+    ...(limits.length
+      ? limits.map(l => limitCard(l, { stale: d.stale, tip: tooltip, chartWidth: CHART_WIDTH, compact: true }))
+      : d && provider !== 'all'
+        ? [el('div', { class: 'note', text: t('limits.noneForProvider', { provider: providerName(provider) }) })]
+        : []),
+  )
+  $('#legend').hidden = !limits.some(l => l.points)
+}
+
+const show = v => {
+  view = v
+  render()
+}
+
+// Data: the worker inside Orca, the map server in the preview
+async function load(fresh = false) {
+  try {
+    if (orca) show(await orca.plugin.request(fresh ? 'limits.refresh' : 'limits.get'))
+    else {
+      const res = await fetch('/api/limits', { cache: 'no-store' })
+      show({ state: 'ok', message: null, url: location.origin, raw: await res.json() })
+    }
+  } catch (err) {
+    show({ state: 'error', message: String(err?.message ?? err), url: view?.url ?? '', raw: view?.raw ?? null })
+  }
+}
+
+$('#refresh').addEventListener('click', () => load(true))
+$('#provider').addEventListener('change', e => {
+  provider = e.target.value
+  void (orca ? orca.storage.set(PROVIDER_KEY, provider) : localStorage.setItem(PROVIDER_KEY, provider))
+  render(true)
+})
+$('#open-map').addEventListener('click', async () => {
+  if (!orca) return void window.open(location.origin, '_blank', 'noopener')
+  try {
+    await orca.plugin.request('map.open')
+  } catch {
+    if (view?.url) await orca.shell?.openExternal(view.url)
+  }
+})
+
+provider = String((orca ? await orca.storage.get(PROVIDER_KEY).catch(() => null) : localStorage.getItem(PROVIDER_KEY)) ?? 'all')
+if (orca) orca.plugin.on('limits.changed', show)
+await load()
+// keeps "checked 12 s ago" current; the preview also polls the server
+setInterval(() => (orca ? render() : load()), orca ? 5_000 : 10_000)

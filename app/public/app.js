@@ -3,9 +3,9 @@
 // Every UI string comes from i18n.js through t().
 
 import { LANGS, has, locale, setLang, t, tn } from './i18n.js'
+import { LIGHT, el, lightLabel, lightOf, limitCard, limitLabel, limitsError, providerName, projectionText, rel, svg } from './limit-card.js'
 
 const $ = sel => document.querySelector(sel)
-const SVG_NS = 'http://www.w3.org/2000/svg'
 const UI_KEY = 'claude-usage-map-ui'
 
 const ui = Object.assign(
@@ -60,43 +60,8 @@ function fmtTime(ts) {
   if (!ts) return '—'
   return new Date(ts).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
-function rel(ts) {
-  if (!ts) return '—'
-  const s = Math.max(0, Math.round((Date.now() - ts) / 1000))
-  if (s < 60) return t('rel.s', { n: s })
-  if (s < 3600) return t('rel.min', { n: Math.round(s / 60) })
-  if (s < 86400) return t('rel.h', { n: Math.round(s / 3600) })
-  return t('rel.d', { n: Math.round(s / 86400) })
-}
 const color = slot => (slot === null || slot === undefined ? 'var(--other)' : `var(--s${slot})`)
 
-function el(tag, props = {}, ...children) {
-  const n = document.createElement(tag)
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === null || v === false) continue
-    if (k === 'class') n.className = v
-    else if (k === 'text') n.textContent = v
-    else if (k === 'style') n.setAttribute('style', v)
-    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
-    else n.setAttribute(k, v === true ? '' : v)
-  }
-  for (const c of children.flat()) {
-    if (c === null || c === undefined || c === false) continue
-    n.append(c instanceof Node ? c : document.createTextNode(String(c)))
-  }
-  return n
-}
-function svg(tag, attrs = {}, ...children) {
-  const n = document.createElementNS(SVG_NS, tag)
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null) continue
-    if (k === 'text') n.textContent = v
-    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
-    else n.setAttribute(k, v)
-  }
-  for (const c of children.flat()) if (c) n.append(c)
-  return n
-}
 const swatch = slot => el('span', { class: 'swatch', style: `background:${color(slot)}` })
 const quote = text => t('quote', { text })
 
@@ -491,192 +456,10 @@ function notifyNewAlerts(list) {
 
 // --- Usage limits: traffic light for the 5-hour window and the week ---------
 // Each status's label is `light.<status>` in i18n.js.
-const LIGHT = {
-  green: { icon: '✓', rank: 1 },
-  yellow: { icon: '!', rank: 2 },
-  orange: { icon: '!', rank: 3 },
-  red: { icon: '!!', rank: 4 },
-  blocked: { icon: '✕', rank: 5 },
-  idle: { icon: '–', rank: 0 },
-  reset: { icon: '↻', rank: 0 },
-}
-const lightOf = l => (LIGHT[l.status] ? l.status : 'idle')
-const lightLabel = l => t('light.' + lightOf(l))
-const PROVIDER_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', openai: 'OpenAI', cursor: 'Cursor' }
-const providerName = p => PROVIDER_NAMES[p] || (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')
 // providers in the filter: those with limits, plus Claude, whose transcripts feed the usage details
 const providersKnown = () => [...new Set(['claude', ...(limitsData?.providers || [])])]
 // usage details (tokens, sessions, map) come from Claude Code transcripts only
 const usageHidden = () => ui.provider !== '' && ui.provider !== 'claude'
-// limit name from its key; the server's label is the fallback
-function limitLabel(l) {
-  const key = String(l.key || '')
-  if (key.startsWith('orca:') && l.provider) {
-    const hours = l.window_ms ? Math.round(l.window_ms / 3600000) : 5
-    const win =
-      l.group === 'session'
-        ? hours === 5 ? t('limit.window') : t('limit.windowHours', { h: hours })
-        : l.model ? t('limit.weekScoped', { model: l.model.charAt(0).toUpperCase() + l.model.slice(1) }) : t('limit.week')
-    const who = l.account && l.account !== 'default' ? ` (${l.account.slice(0, 12)})` : ''
-    return `${providerName(l.provider)} · ${win}${who}`
-  }
-  if (key === 'session' || key === 'five_hour') return t('limit.window')
-  if (key === 'weekly_all' || key === 'seven_day') return t('limit.week')
-  if (key.startsWith('weekly_scoped:')) return t('limit.weekScoped', { model: key.split(':').slice(1).join(' · ') })
-  return l.label || key
-}
-// limits error from its code; the server's text is the fallback
-function limitsError(L) {
-  if (L.error && has('limitErr.' + L.error)) return t('limitErr.' + L.error)
-  return L.error_text || null
-}
-const LIGHT_COLOR = { green: 'var(--good)', yellow: 'var(--warning)', orange: 'var(--serious)', red: 'var(--critical)', blocked: 'var(--critical)' }
-const pct0 = n => t('fmt.pct', { n: nf0.format(n) })
-function fmtDur(ms) {
-  const m = Math.max(0, Math.round(ms / 60000))
-  if (m < 60) return t('dur.min', { m })
-  const h = Math.floor(m / 60)
-  const d = Math.floor(h / 24)
-  if (d >= 1) return h % 24 ? t('dur.dh', { d, h: h % 24 }) : t('dur.d', { d })
-  return m % 60 ? t('dur.hmin', { h, m: m % 60 }) : t('dur.h', { h })
-}
-function fmtWhen(ts) {
-  const d = new Date(ts)
-  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const diff = Math.round((day(d) - day(new Date())) / 86400000)
-  const hm = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-  if (diff === 0) return t('when.today', { hm })
-  if (diff === 1) return t('when.tomorrow', { hm })
-  if (diff === -1) return t('when.yesterday', { hm })
-  return t('when.other', { day: d.toLocaleDateString(locale, { weekday: 'long' }), hm })
-}
-function fmtAxis(ts, weekly) {
-  const d = new Date(ts)
-  const hm = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-  return weekly ? `${d.toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })}, ${hm}` : hm
-}
-const fmtRate = (perH, weekly) => (weekly ? t('rate.day', { v: nf1.format(perH * 24) }) : t('rate.hour', { v: nf1.format(perH) }))
-const valueAtPoints = (pts, ts) => {
-  if (ts <= pts[0][0]) return pts[0][1]
-  for (let i = pts.length - 1; i >= 0; i--) {
-    if (pts[i][0] > ts) continue
-    const a = pts[i]
-    const b = pts[i + 1]
-    return b ? a[1] + ((b[1] - a[1]) * (ts - a[0])) / (b[0] - a[0] || 1) : a[1]
-  }
-  return 0
-}
-
-function projectionText(l) {
-  const weekly = l.group === 'weekly'
-  if (l.status === 'blocked') return t('proj.blocked', { when: fmtWhen(l.resets_at) })
-  const basis = t(`basis.${l.rate_basis === 'recent' ? 'recent' : 'avg'}.${weekly ? 'week' : 'window'}`)
-  const rate = fmtRate(l.rate_per_h, weekly)
-  if (l.cap_at) return t('proj.cap', { basis, rate, when: fmtWhen(l.cap_at), dur: fmtDur(l.resets_at - l.cap_at) })
-  return t('proj.end', { basis, rate, pct: pct0(l.projected) })
-}
-
-function limitChart(l) {
-  const weekly = l.group === 'weekly'
-  const W = 360
-  const H = 124
-  const pad = { l: 34, r: 10, t: 8, b: 20 }
-  const S = l.start
-  const R = l.resets_at
-  const pts = l.points
-  const [tNow, u] = pts[pts.length - 1]
-  const ratePerMs = l.rate_per_h / 3600000
-  const ymax = Math.min(150, Math.max(100, Math.ceil(Math.max(l.projected, u) / 25) * 25))
-  const x = ts => pad.l + ((ts - S) / (R - S)) * (W - pad.l - pad.r)
-  const y = v => pad.t + (1 - Math.min(v, ymax) / ymax) * (H - pad.t - pad.b)
-  const clipId = 'clip-' + l.key.replace(/[^\w-]/g, '_')
-  const g = []
-  for (const v of [0, 50, 100, 150].filter(v => v <= ymax)) {
-    g.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), style: `stroke:${v === 100 ? 'var(--text-secondary)' : 'var(--grid)'}`, 'stroke-width': 1, 'stroke-dasharray': v === 100 ? '4 3' : null }))
-    g.push(svg('text', { x: pad.l - 6, y: y(v) + 3.5, 'text-anchor': 'end', class: 'axis-text', text: v === 100 ? t('chart.limit') : t('fmt.pct', { n: v }) }))
-  }
-  g.push(svg('text', { x: pad.l, y: H - 4, class: 'axis-text', text: fmtAxis(S, weekly) }))
-  g.push(svg('text', { x: W - pad.r, y: H - 4, 'text-anchor': 'end', class: 'axis-text', text: fmtAxis(R, weekly) }))
-  // even pace: from 0 % at the start to 100 % at the reset
-  g.push(svg('line', { x1: x(S), y1: y(0), x2: x(R), y2: y(100), style: 'stroke:var(--axis)', 'stroke-width': 1.5, 'stroke-dasharray': '1.5 3.5', 'stroke-linecap': 'round' }))
-  const plot = svg('g', { 'clip-path': `url(#${clipId})` })
-  // forecast at your pace, from now until the reset
-  plot.append(svg('line', { x1: x(tNow), y1: y(u), x2: x(R), y2: y(u + ratePerMs * (R - tNow)), style: 'stroke:var(--lc)', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'stroke-linecap': 'round' }))
-  // actual usage
-  plot.append(svg('polyline', { points: pts.map(([a, b]) => `${x(a).toFixed(1)},${y(b).toFixed(1)}`).join(' '), fill: 'none', style: 'stroke:var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }))
-  g.push(svg('defs', {}, svg('clipPath', { id: clipId }, svg('rect', { x: pad.l, y: pad.t - 6, width: W - pad.l - pad.r + 6, height: H - pad.t - pad.b + 6 }))), plot)
-  if (l.cap_at) g.push(svg('circle', { cx: x(l.cap_at), cy: y(100), r: 5, style: 'fill:var(--lc);stroke:var(--surface-1)', 'stroke-width': 2 }))
-  g.push(svg('circle', { cx: x(tNow), cy: y(u), r: 4.5, style: 'fill:var(--text-primary);stroke:var(--surface-1)', 'stroke-width': 2 }))
-  // hover layer: actual or forecast value at the instant under the pointer
-  const cross = svg('line', { y1: pad.t, y2: H - pad.b, style: 'stroke:var(--axis);visibility:hidden', 'stroke-width': 1 })
-  g.push(cross)
-  const hit = svg('rect', { x: pad.l, y: 0, width: W - pad.l - pad.r, height: H - pad.b, fill: 'transparent', tabindex: 0 })
-  const tipAt = evt => {
-    const box = hit.getBoundingClientRect()
-    const frac = evt.clientX !== undefined && evt.type !== 'focus' ? (evt.clientX - box.left) / box.width : (tNow - S) / (R - S)
-    const ts = S + Math.min(1, Math.max(0, frac)) * (R - S)
-    cross.setAttribute('x1', x(ts))
-    cross.setAttribute('x2', x(ts))
-    cross.style.visibility = 'visible'
-    const past = ts <= tNow
-    const v = past ? valueAtPoints(pts, ts) : u + ratePerMs * (ts - tNow)
-    showTip(evt, () => [
-      el('div', { class: 'tt-title', text: fmtWhen(ts) }),
-      el('div', { class: 'tt-row' }, el('span', { class: 'key', style: `background:${past ? 'var(--text-primary)' : LIGHT_COLOR[l.status]}` }), el('b', { text: pct0(v) }), el('span', { text: t(past ? 'chart.actual' : 'chart.forecast') })),
-      el('div', { class: 'tt-row' }, el('span', { class: 'key', style: 'background:var(--axis)' }), el('b', { text: pct0(((ts - S) / (R - S)) * 100) }), el('span', { text: t('chart.even') })),
-    ])
-  }
-  hit.addEventListener('pointerenter', tipAt)
-  hit.addEventListener('pointermove', tipAt)
-  hit.addEventListener('focus', tipAt)
-  const leave = () => {
-    cross.style.visibility = 'hidden'
-    hideTip()
-  }
-  hit.addEventListener('pointerleave', leave)
-  hit.addEventListener('blur', leave)
-  g.push(hit)
-  return svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('chart.aria', { label: limitLabel(l), pct: pct0(u), text: projectionText(l) }) }, ...g)
-}
-
-const legendLine = (style, dash) =>
-  svg('svg', { viewBox: '0 0 18 6', 'aria-hidden': 'true' }, svg('line', { x1: 1, y1: 3, x2: 17, y2: 3, style, 'stroke-width': 2, 'stroke-dasharray': dash, 'stroke-linecap': 'round' }))
-
-function limitCard(l) {
-  const lt = LIGHT[lightOf(l)]
-  const kids = [
-    el('div', { class: 'limit-h' }, el('h3', { text: limitLabel(l) }), el('span', { class: 'light' }, el('i', { 'aria-hidden': 'true', text: lt.icon }), lightLabel(l))),
-    el(
-      'div',
-      { class: 'limit-big' },
-      el('b', { text: pct0(l.percent) }),
-      el('span', { text: l.resets_at && l.status !== 'reset' ? t('limit.usedResets', { when: fmtWhen(l.resets_at), dur: fmtDur(l.resets_at - Date.now()) }) : t('limit.used') }),
-    ),
-  ]
-  if (l.points) {
-    kids.push(
-      el('div', { class: 'limit-chart' }, limitChart(l)),
-      el(
-        'div',
-        { class: 'limit-legend' },
-        el('span', {}, legendLine('stroke:var(--text-primary)'), t('legend.actual')),
-        el('span', {}, legendLine('stroke:var(--lc)', '6 4'), t('legend.forecast')),
-        el('span', {}, legendLine('stroke:var(--axis)', '1.5 3.5'), t('legend.even')),
-      ),
-      el('p', { text: projectionText(l) }),
-    )
-    if (l.status !== 'blocked')
-      kids.push(
-        el('p', {
-          class: 'muted',
-          text: t('limit.budget', { rate: fmtRate(l.budget_per_h, l.group === 'weekly'), pct: pct0(l.uniform) }),
-        }),
-      )
-  } else if (l.status === 'idle') kids.push(el('p', { class: 'muted', text: t('limit.idle') }))
-  else if (l.status === 'reset') kids.push(el('p', { class: 'muted', text: t('limit.reset') }))
-  return el('article', { class: `limit ${l.status}${limitsData.stale ? ' stale' : ''}` }, ...kids)
-}
-
 function renderLimits() {
   const L = limitsData
   const box = $('#limits')
@@ -693,7 +476,7 @@ function renderLimits() {
     return
   }
   const shown = ui.provider ? L.limits.filter(l => (l.provider || 'claude') === ui.provider) : L.limits
-  box.replaceChildren(...(shown.length ? shown.map(limitCard) : [el('div', { class: 'empty', text: t('limits.noneForProvider', { provider: providerName(ui.provider) }) })]))
+  box.replaceChildren(...(shown.length ? shown.map(l => limitCard(l, { stale: L.stale, tip: { show: showTip, hide: hideTip } })) : [el('div', { class: 'empty', text: t('limits.noneForProvider', { provider: providerName(ui.provider) }) })]))
   if (!L.stale) notifyLimits(L.limits)
 }
 

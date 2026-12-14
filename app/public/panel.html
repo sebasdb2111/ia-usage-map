@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="shared.css" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <h2 id="title">Usage limits</h2>
+      <button id="refresh" class="ghost" type="button">Refresh now</button>
+    </header>
+    <p id="sub" class="sub"><span class="dot" aria-hidden="true"></span><span id="sub-text"></span></p>
+    <select id="provider" aria-label="Provider" hidden></select>
+    <div id="note" class="note" role="status" hidden></div>
+    <div id="cards" class="cards" aria-live="polite"></div>
+    <div id="legend" class="limit-legend"></div>
+    <button id="open-map" class="primary" type="button">Open the full usage map</button>
+    <p id="foot" class="foot"></p>
+    <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

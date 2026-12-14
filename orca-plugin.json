@@ -27,7 +27,7 @@
       { "id": "limits", "text": "Usage …", "icon": "gauge", "tooltip": "Usage Map is starting", "command": "open" }
     ],
     "panels": [
-      { "id": "limits", "title": "Usage", "icon": "gauge", "entry": "src/panel.tsx", "ui": "components" }
+      { "id": "limits", "title": "Usage", "icon": "gauge", "entry": "app/public/panel.html" }
     ],
     "events": [{ "on": "agent.status.changed" }],
     "settings": [

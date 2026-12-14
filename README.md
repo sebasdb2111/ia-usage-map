@@ -13,13 +13,14 @@ day before it resets.
 
 - **Status bar**: `🟢 5h 13% · 🟠 week 81% will hit the limit`. Each provider's 5-hour window and week,
   plus any per-model limit that needs attention. Click it to open the panel.
-- **Usage panel** (right sidebar). For each limit:
+- **Usage panel** (right sidebar): the same limit cards as the map page. For each limit:
   - its traffic light and how much is used;
-  - where you will be at the reset at your current pace;
-  - when it resets;
+  - a chart of your actual usage, the forecast at your pace and an even pace up to the limit;
+  - when it resets, and where you will be by then at your current pace;
   - the most you can spend per hour or per day to stay within it.
 
-  A provider filter appears when Orca tracks more than one provider.
+  It follows Orca's theme and language (English or Spanish). A provider filter appears when Orca
+  tracks more than one provider.
 - **Notifications** when a limit turns orange (it will hit the limit before it resets) or red.
 - **Full usage map** in your browser (<http://usage-map.localhost:4378>), opened from the panel. It shows:
   - usage over time;
@@ -106,8 +107,7 @@ Under Orca → Settings → Plugins → Usage Map:
 ```sh
 npm install                 # TypeScript typings for Node.js only
 npm run check               # type-check
-orca plugin test .          # worker and panel tests
-orca plugin check .         # render the panel scenarios
+orca plugin test .          # worker tests
 orca plugin dev load .      # load this folder into Orca as a development plugin
 ```
 
@@ -115,11 +115,12 @@ orca plugin dev load .      # load this folder into Orca as a development plugin
 | :--- | :--- |
 | `orca-plugin.json` | Manifest: capabilities, commands, status bar item, panel, settings |
 | `src/worker.ts` | Starts the map server, words the forecast, paints the status bar, sends notifications |
-| `src/panel.tsx` | The Usage panel, in Orca components |
 | `src/protocol.ts` | The panel ↔ worker contract |
 | `app/server.mjs` | Map server, with no dependencies |
 | `app/limits.mjs` | Orca readings, pace and forecast |
 | `app/public/` | The map page; `i18n.js` holds the English and Spanish texts |
+| `app/public/limit-card.js` | A limit's card and chart, shared by the map page and the panel |
+| `app/public/panel.html` | The Usage panel (an Orca frame panel); open `/panel.html` on the map server to preview it |
 
 ## License
 
