@@ -3,7 +3,7 @@
 // Every UI string comes from i18n.js through t().
 
 import { LANGS, has, locale, setLang, t, tn } from './i18n.js'
-import { LIGHT, el, lightLabel, lightOf, limitCard, limitLabel, limitsError, providerName, projectionText, rel, svg } from './limit-card.js'
+import { LIGHT, el, fmtTok, lightLabel, lightOf, limitCard, limitLabel, limitsError, providerName, projectionText, rel, svg } from './limit-card.js'
 
 const $ = sel => document.querySelector(sel)
 const UI_KEY = 'claude-usage-map-ui'
@@ -13,6 +13,12 @@ const ui = Object.assign(
   JSON.parse(localStorage.getItem(UI_KEY) || '{}'),
 )
 const saveUi = () => localStorage.setItem(UI_KEY, JSON.stringify(ui))
+// ?provider=<id> (the Orca panel opens the map filtered to the provider it shows)
+const urlProvider = new URLSearchParams(location.search).get('provider')
+if (urlProvider && /^[a-z0-9-]{1,30}$/.test(urlProvider)) {
+  ui.provider = urlProvider
+  saveUi()
+}
 ui.lang = setLang(ui.lang)
 
 let data = null
@@ -43,13 +49,6 @@ function makeFormatters() {
 }
 makeFormatters()
 
-function fmtTok(n) {
-  if (n === null || n === undefined) return '—'
-  if (n >= 1e8) return nf0.format(n / 1e6) + ' M'
-  if (n >= 1e6) return nf1.format(n / 1e6) + ' M'
-  if (n >= 1e3) return nf0.format(n / 1e3) + ' k'
-  return nf0.format(n)
-}
 const fmtInt = n => (n === null || n === undefined ? '—' : nf0.format(n))
 const fmtPct = n => (n === null || n === undefined ? '—' : t('fmt.pct', { n: nf1.format(n) }))
 function fmtMin(m) {
@@ -143,7 +142,7 @@ const ttRow = (slot, value, label) =>
 // ---------------------------------------------------------------------------
 function query() {
   const p = new URLSearchParams({ range: ui.range })
-  for (const k of ['project', 'agent', 'skill', 'model']) if (ui[k]) p.set(k, ui[k])
+  for (const k of ['provider', 'project', 'agent', 'skill', 'model']) if (ui[k]) p.set(k, ui[k])
   return p.toString()
 }
 
@@ -331,7 +330,7 @@ function renderProviderNote() {
   $('#main').classList.toggle('usage-hidden', hidden)
   const note = $('#provider-note')
   note.hidden = !hidden
-  if (hidden) note.textContent = t('provider.onlyClaude', { provider: providerName(ui.provider) })
+  if (hidden) note.textContent = t('provider.noUsage', { provider: providerName(ui.provider) })
 }
 
 function fillSelect(sel, placeholder, items, value) {
@@ -367,7 +366,7 @@ function renderKpis() {
   const subTok = tot.tokens - (main ? main.tokens : 0)
   const filters = Object.entries(data.filters)
     .filter(([, v]) => v)
-    .map(([k, v]) => (k === 'agent' ? agentName(v) : v))
+    .map(([k, v]) => (k === 'agent' ? agentName(v) : k === 'provider' ? providerName(v) : k === 'project' ? (meta?.projects.find(p => p.id === v)?.name ?? v) : v))
   $('#kpis').replaceChildren(
     tile(t('kpi.tokens.' + data.range), fmtTok(tot.tokens), filters.length ? t('kpi.filtered', { list: filters.join(' · ') }) : t('kpi.io', { in: fmtTok(tot.input), out: fmtTok(tot.output) }), 'hero'),
     tile(t('kpi.cache'), fmtPct(tot.cache_pct), t('kpi.cacheNote')),
@@ -456,10 +455,11 @@ function notifyNewAlerts(list) {
 
 // --- Usage limits: traffic light for the 5-hour window and the week ---------
 // Each status's label is `light.<status>` in i18n.js.
-// providers in the filter: those with limits, plus Claude, whose transcripts feed the usage details
-const providersKnown = () => [...new Set(['claude', ...(limitsData?.providers || [])])]
-// usage details (tokens, sessions, map) come from Claude Code transcripts only
-const usageHidden = () => ui.provider !== '' && ui.provider !== 'claude'
+// providers in the filter: those whose usage history the server reads here, and those with limits
+const usageProvidersOf = () => meta?.providers || ['claude']
+const providersKnown = () => [...new Set([...usageProvidersOf(), ...(limitsData?.providers || [])])]
+// a provider with limits but no usage history this server can read: only its limits are shown
+const usageHidden = () => ui.provider !== '' && !usageProvidersOf().includes(ui.provider)
 function renderLimits() {
   const L = limitsData
   const box = $('#limits')
@@ -476,7 +476,7 @@ function renderLimits() {
     return
   }
   const shown = ui.provider ? L.limits.filter(l => (l.provider || 'claude') === ui.provider) : L.limits
-  box.replaceChildren(...(shown.length ? shown.map(l => limitCard(l, { stale: L.stale, tip: { show: showTip, hide: hideTip } })) : [el('div', { class: 'empty', text: t('limits.noneForProvider', { provider: providerName(ui.provider) }) })]))
+  box.replaceChildren(...(shown.length ? shown.map(l => limitCard(l, { stale: L.stale, tip: { show: showTip, hide: hideTip } })) : [el('div', { class: 'empty', text: t(usageProvidersOf().includes(ui.provider) ? 'limits.notRecorded' : 'limits.noneForProvider', { provider: providerName(ui.provider) }) })]))
   if (!L.stale) notifyLimits(L.limits)
 }
 

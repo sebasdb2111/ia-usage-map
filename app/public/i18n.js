@@ -7,6 +7,8 @@
 // key itself, so a half-finished translation still renders.
 
 export const en = {
+  'limits.notRecorded': "Orca doesn't record {provider}'s usage limits, so there is no forecast. Its usage is below.",
+  'fmt.billions': '{n} B',
   'lightShort.green': 'On track',
   'lightShort.yellow': 'Watch your pace',
   'lightShort.orange': 'Will hit the limit',
@@ -29,14 +31,18 @@ export const en = {
   'panel.liveStale': 'No recent readings from Orca · checked {when}',
   'panel.liveHint': 'Orca records a reading each time your usage changes; this panel checks every 20 seconds and whenever your agents work. Refresh checks now.',
   'panel.openMap': 'Open the full usage map',
-  'panel.foot': "Limits: Orca's readings, every provider. Tokens, sessions and the map: Claude Code only, for now.",
+  'panel.foot': "Limits: Orca's readings. Usage: the Claude Code and Gemini CLI sessions on this machine.",
+  'panel.usage': 'Token usage',
+  'panel.day': '24 h',
+  'panel.week': '7 days',
+  'panel.noLimits': "Orca doesn't record {provider}'s usage limits, so there is no forecast. Its usage is below and in the full map.",
   'panel.starting': 'Starting the map server…',
   'panel.unavailable': 'The map server is not answering.',
   'filter.provider': 'Provider',
   'filter.allProviders': 'All providers',
   'limit.windowHours': '{h}-hour window',
   'limits.noneForProvider': 'No limits recorded for {provider}.',
-  'provider.onlyClaude': 'Token usage, sessions and the map come from Claude Code transcripts, so for now they only cover Claude. {provider} shows its usage limits only.',
+  'provider.noUsage': "Usage Map can't read {provider}'s usage history yet, so only its usage limits are shown.",
   'fmt.pct': '{n}%',
   // page and header
   'app.title': 'Usage map',
@@ -326,6 +332,8 @@ export const en = {
 }
 
 export const es = {
+  'limits.notRecorded': 'Orca no registra los límites de uso de {provider}, así que no hay previsión. Su consumo está debajo.',
+  'fmt.billions': '{n} mil M',
   'lightShort.green': 'Vas bien',
   'lightShort.yellow': 'Vigila el ritmo',
   'lightShort.orange': 'Llegarás al tope',
@@ -348,14 +356,18 @@ export const es = {
   'panel.liveStale': 'Orca no tiene lecturas recientes · comprobado {when}',
   'panel.liveHint': 'Orca guarda un dato cada vez que cambia tu uso; este panel lo comprueba cada 20 segundos y cuando tus agentes trabajan. «Actualizar ahora» lo comprueba ya.',
   'panel.openMap': 'Abrir el mapa de uso completo',
-  'panel.foot': 'Límites: lecturas de Orca, de todos sus proveedores. Tokens, sesiones y mapa: solo Claude Code, por ahora.',
+  'panel.foot': 'Límites: lecturas de Orca. Consumo: las sesiones de Claude Code y Gemini CLI de este equipo.',
+  'panel.usage': 'Consumo de tokens',
+  'panel.day': '24 h',
+  'panel.week': '7 días',
+  'panel.noLimits': 'Orca no registra los límites de uso de {provider}, así que no hay previsión. Su consumo está abajo y en el mapa completo.',
   'panel.starting': 'Arrancando el servidor del mapa…',
   'panel.unavailable': 'El servidor del mapa no responde.',
   'filter.provider': 'Proveedor',
   'filter.allProviders': 'Todos los proveedores',
   'limit.windowHours': 'Franja de {h} h',
   'limits.noneForProvider': 'No hay límites registrados de {provider}.',
-  'provider.onlyClaude': 'El consumo de tokens, las sesiones y el mapa salen de los registros de Claude Code, así que por ahora solo cubren Claude. De {provider} solo se muestran sus límites de uso.',
+  'provider.noUsage': 'Usage Map todavía no sabe leer el historial de uso de {provider}, así que solo se muestran sus límites de uso.',
   'fmt.pct': '{n} %',
   // page and header
   'app.title': 'Mapa de uso',

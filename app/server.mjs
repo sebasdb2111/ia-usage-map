@@ -30,6 +30,8 @@ const arg = (name, dflt) => {
 }
 
 const ROOT = process.env.CLAUDE_PROJECTS_DIR || path.join(os.homedir(), '.claude', 'projects')
+// Gemini CLI keeps a folder per project here, each with its sessions in chats/
+const GEMINI_ROOT = process.env.GEMINI_SESSIONS_DIR || path.join(os.homedir(), '.gemini', 'tmp')
 const PORT = parseInt(arg('--port', process.env.PORT || '4378'), 10)
 const HOST = '127.0.0.1'
 // Name the page is served under. Browsers resolve any *.localhost name to this
@@ -355,11 +357,168 @@ function preview(text, slash) {
 function sessionOf(f) {
   let s = S.sessions.get(f.info.session)
   if (!s) {
-    s = { id: f.info.session, project: f.info.project, cwd: null, first: null, last: null, files: new Set() }
+    s = { id: f.info.session, project: f.info.project, provider: f.info.provider || 'claude', cwd: null, first: null, last: null, files: new Set() }
     S.sessions.set(f.info.session, s)
   }
   s.files.add(f.path)
   return s
+}
+
+// ---------------------------------------------------------------------------
+// Gemini CLI sessions
+// ---------------------------------------------------------------------------
+// One file per session: <GEMINI_ROOT>/<project>/chats/session-*.jsonl, with a line per change (a
+// message is written again as it grows, and its last line counts), or an older session-*.json
+// holding the whole session. The files are small, so a change re-reads the whole file; calls and
+// prompts are keyed by session and message ids, so reading a file again replaces, never adds.
+// Project keys start with "gemini." (Claude's start with "-"), which notes accept as they are.
+const GEMINI_PREFIX = 'gemini.'
+
+function geminiCandidates() {
+  const out = []
+  let projects
+  try {
+    projects = fs.readdirSync(GEMINI_ROOT, { withFileTypes: true })
+  } catch {
+    return out
+  }
+  for (const d of projects) {
+    if (!d.isDirectory()) continue
+    const dir = path.join(GEMINI_ROOT, d.name, 'chats')
+    let names
+    try {
+      names = fs.readdirSync(dir)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      if (!/^session-.*\.jsonl?$/.test(name)) continue
+      const p = path.join(dir, name)
+      try {
+        out.push({ p, st: fs.statSync(p), project: GEMINI_PREFIX + d.name })
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+  }
+  return out
+}
+
+function geminiMessages(p) {
+  const text = fs.readFileSync(p, 'utf8')
+  if (p.endsWith('.json')) {
+    const o = JSON.parse(text)
+    return { sessionId: typeof o.sessionId === 'string' ? o.sessionId : null, messages: Array.isArray(o.messages) ? o.messages : [] }
+  }
+  let sessionId = null
+  const byId = new Map() // first appearance keeps the order; the last line keeps the content
+  for (const line of text.split('\n')) {
+    if (!line) continue
+    let o
+    try {
+      o = JSON.parse(line)
+    } catch {
+      continue // a line still being written
+    }
+    if (!sessionId && typeof o.sessionId === 'string') sessionId = o.sessionId
+    if (o.id && o.type) byId.set(o.id, o)
+  }
+  return { sessionId, messages: [...byId.values()] }
+}
+
+// Gemini's counts: `input` includes the cached part, and thinking tokens are paid as output.
+function readGemini(c) {
+  let parsed
+  try {
+    parsed = geminiMessages(c.p)
+  } catch {
+    return false
+  }
+  const sessionId = parsed.sessionId || path.basename(c.p).replace(/\.jsonl?$/, '')
+  let f = S.files.get(c.p)
+  if (!f) {
+    f = { path: c.p, info: { project: c.project, session: sessionId, kind: 'main', agentId: null, hint: null, provider: 'gemini' }, ts: [] }
+    S.files.set(c.p, f)
+  }
+  f.size = c.st.size
+  f.mtime = c.st.mtimeMs
+  const ts = []
+  let prompt = null
+  for (const m of parsed.messages) {
+    const at = Date.parse(m.timestamp)
+    if (isNaN(at) || at < S.cutoff) continue
+    ts.push(at)
+    const s = sessionOf(f)
+    if (s.first === null || at < s.first) s.first = at
+    if (s.last === null || at > s.last) s.last = at
+    const key = `${GEMINI_PREFIX}${sessionId}:${m.id}`
+    if (m.type === 'user') {
+      const parts = Array.isArray(m.content) ? m.content : typeof m.content === 'string' ? [{ text: m.content }] : []
+      if (!parts.length || parts.some(x => x && x.functionResponse)) continue // a tool's answer, not a person
+      if (!S.prompts.has(key)) {
+        const text = parts.map(x => (x && typeof x.text === 'string' ? x.text : '')).join(' ')
+        S.prompts.set(key, { pk: key, ts: at, project: c.project, session: sessionId, provider: 'gemini', text: preview(text, null) })
+        let list = S.sessionPrompts.get(sessionId)
+        if (!list) S.sessionPrompts.set(sessionId, (list = []))
+        list.push(key)
+      }
+      prompt = key
+      continue
+    }
+    const tk = m.tokens
+    if (!tk || typeof tk !== 'object') continue
+    const cached = Number(tk.cached) || 0
+    S.calls.set(key, {
+      ts: at,
+      project: c.project,
+      session: sessionId,
+      agentId: null,
+      skill: null,
+      prompt,
+      model: typeof m.model === 'string' ? m.model : 'unknown',
+      i: Math.max(0, (Number(tk.input) || 0) - cached) + (Number(tk.tool) || 0),
+      cc: 0,
+      cr: cached,
+      o: (Number(tk.output) || 0) + (Number(tk.thoughts) || 0),
+      provider: 'gemini',
+    })
+  }
+  f.ts = ts
+  return true
+}
+
+// Providers whose usage history this server reads, when their CLI has left it on this machine.
+function usageProviders() {
+  const out = []
+  if (fs.existsSync(ROOT)) out.push('claude')
+  if (fs.existsSync(GEMINI_ROOT)) out.push('gemini')
+  return out
+}
+
+// Tokens per provider in the last 24 hours and 7 days, for the Orca panel.
+function usageByProvider() {
+  const now = Date.now()
+  const day = now - 86400000
+  const week = now - 7 * 86400000
+  const out = {}
+  const sessions = {}
+  for (const p of usageProviders()) {
+    out[p] = { tokens_24h: 0, tokens_7d: 0, sessions_24h: 0 }
+    sessions[p] = new Set()
+  }
+  for (const c of S.calls.values()) {
+    if (c.ts < week) continue
+    const p = c.provider || 'claude'
+    if (!out[p]) continue
+    const tok = t(c)
+    out[p].tokens_7d += tok
+    if (c.ts >= day) {
+      out[p].tokens_24h += tok
+      sessions[p].add(c.session)
+    }
+  }
+  for (const p of Object.keys(out)) out[p].sessions_24h = sessions[p].size
+  return { history_days: historyDays, loading: S.loading, by_provider: out }
 }
 
 // ---------------------------------------------------------------------------
@@ -441,6 +600,8 @@ async function initialLoad() {
     )
   S.progress = { done: 0, total: order.length, bytes: 0, total_bytes: order.reduce((s, c) => s + c.st.size, 0) }
   presetSlots(order)
+  // Gemini's sessions first: few and small, they show while Claude's history loads
+  for (const c of geminiCandidates()) if (c.st.mtimeMs >= S.cutoff) readGemini(c)
   bump()
   let deadline = Date.now() + SLICE_MS
   let lastBump = Date.now()
@@ -496,6 +657,11 @@ function poll() {
         changed = true
       }
     }
+    for (const c of geminiCandidates()) {
+      const f = S.files.get(c.p)
+      if (!f && c.st.mtimeMs < S.cutoff) continue
+      if (!f || c.st.size !== f.size || c.st.mtimeMs !== f.mtime) changed = readGemini(c) || changed
+    }
   } finally {
     polling = false
   }
@@ -546,6 +712,7 @@ const RANGES = {
 }
 
 function displayName(project) {
+  if (project.startsWith(GEMINI_PREFIX)) return `${project.slice(GEMINI_PREFIX.length)} · Gemini`
   let n = project
   if (n.startsWith(HOME_PREFIX)) n = n.slice(HOME_PREFIX.length)
   if (n === '') return '~'
@@ -635,6 +802,7 @@ function summary(q) {
   for (const c of S.calls.values()) {
     if (c.ts < from) continue
     if (q.project && c.project !== q.project) continue
+    if (q.provider && (c.provider || 'claude') !== q.provider) continue
     const at = agentType(c.agentId)
     if (q.agent && at !== q.agent) continue
     if (q.skill && c.skill !== q.skill) continue
@@ -689,11 +857,11 @@ function summary(q) {
   // Human messages and skills invoked in the period (only the project filter applies)
   let human = 0
   for (const p of S.prompts.values()) {
-    if (p.ts >= from && (!q.project || p.project === q.project)) human++
+    if (p.ts >= from && (!q.project || p.project === q.project) && (!q.provider || (p.provider || 'claude') === q.provider)) human++
   }
   const skillCount = new Map()
   for (const ev of S.skillEvents) {
-    if (ev.ts >= from && (!q.project || ev.project === q.project)) {
+    if (ev.ts >= from && (!q.project || ev.project === q.project) && (!q.provider || q.provider === 'claude')) {
       skillCount.set(ev.name, (skillCount.get(ev.name) || 0) + 1)
     }
   }
@@ -754,7 +922,7 @@ function summary(q) {
     version,
     range: q.range,
     from,
-    filters: { project: q.project || null, agent: q.agent || null, skill: q.skill || null, model: q.model || null },
+    filters: { provider: q.provider || null, project: q.project || null, agent: q.agent || null, skill: q.skill || null, model: q.model || null },
     totals: outAgg(total, { human_messages: human, active_sessions: sessions.filter(s => s.active).length }),
     projects: sortTok(
       [...byProject.entries()].map(([k, a]) =>
@@ -952,6 +1120,7 @@ function meta() {
     agents: [...agents].sort(),
     skills: [...skills].sort(),
     models: [...models].sort(),
+    providers: usageProviders(),
   }
 }
 
@@ -1094,7 +1263,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/api/meta') return send(res, 200, meta())
     if (req.method === 'GET' && p === '/api/summary') {
-      const q = Object.fromEntries(['range', 'project', 'agent', 'skill', 'model'].map(k => [k, url.searchParams.get(k) || '']))
+      const q = Object.fromEntries(['range', 'provider', 'project', 'agent', 'skill', 'model'].map(k => [k, url.searchParams.get(k) || '']))
       return send(res, 200, summary(q))
     }
     if (req.method === 'GET' && p.startsWith('/api/session/')) {
@@ -1102,7 +1271,11 @@ const server = http.createServer(async (req, res) => {
       return d ? send(res, 200, d) : send(res, 404, { error: 'session not found' })
     }
     if (req.method === 'GET' && p === '/api/state') return send(res, 200, state)
-    if (req.method === 'GET' && p === '/api/limits') return send(res, 200, limits.view())
+    if (req.method === 'GET' && p === '/api/limits') {
+      // every provider with limits or with a usage history here, and each one's recent usage
+      const v = limits.view()
+      return send(res, 200, { ...v, providers: [...new Set([...(v.providers || []), ...usageProviders()])], usage: usageByProvider() })
+    }
 
     if (req.method === 'PUT' && p === '/api/note') {
       const b = await readBody(req)

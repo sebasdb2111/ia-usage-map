@@ -304,8 +304,9 @@ async function openPanel(): Promise<string> {
 }
 
 // The full map in the default browser: the system opener, detached.
-function openMap(): Promise<string> {
-  const url = pageUrl()
+function openMap(provider = ''): Promise<string> {
+  const only = /^[a-z0-9-]{1,30}$/.test(provider) ? provider : ''
+  const url = pageUrl() + (only ? `/?provider=${only}` : '')
   const [cmd, args] =
     process.platform === 'darwin'
       ? ['open', [url]]
@@ -329,7 +330,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   view = { ...view, url: pageUrl() }
   orca.panels.handle('limits.get', async () => (view.state === 'ok' ? view : await refresh(orca)))
   orca.panels.handle('limits.refresh', async () => refresh(orca))
-  orca.panels.handle('map.open', async () => openMap())
+  orca.panels.handle('map.open', async input => openMap(typeof input?.provider === 'string' ? input.provider : ''))
   orca.commands.register('open', async () => openPanel())
   orca.commands.register('open-map', async () => {
     await refresh(orca)

@@ -21,8 +21,8 @@ day before it resets.
   - when it resets, and where you will be by then at your current pace;
   - the most you can spend per hour or per day to stay within it.
 
-  It follows Orca's theme and language (English or Spanish). A provider filter appears when Orca
-  tracks more than one provider.
+  It follows Orca's theme and language (English or Spanish). A provider filter appears when there
+  is more than one provider, with each provider's token usage in the last 24 hours and 7 days.
 - **Notifications** when a limit turns orange (it will hit the limit before it resets) or red.
 - **Full usage map** in your browser (<http://usage-map.localhost:4378>), opened from the panel. It shows:
   - usage over time;
@@ -54,8 +54,17 @@ week), so a burst of intensive work shows up straight away.
   folder), for every provider and account Orca tracks. No token is read, no request is sent to any
   provider, and no quota is spent. That file is internal to Orca and undocumented: if a future Orca
   changes it, Usage Map says so and stops updating until it is adapted.
-- **Token usage, sessions and the map** come from Claude Code's transcripts (`~/.claude/projects`), so **for
-  now they only cover Claude**. With another provider selected, the map shows that provider's limits only.
+- **Token usage, sessions and the map** come from the sessions your coding agents keep on this machine:
+  - **Claude Code**: `~/.claude/projects`;
+  - **Gemini CLI**: `~/.gemini/tmp/<project>/chats`.
+
+  Usage Map shows every provider it finds in the provider filter, in the panel and on the map. A provider
+  Orca records limits for but whose sessions it can't read yet (such as Codex) shows its limits only.
+  Orca doesn't record Gemini's limits, so Gemini shows its usage but no forecast.
+- **What it needs:** the agents and Orca on the same machine. Sessions run on another host (SSH or WSL
+  workspaces) stay on that host, where Usage Map can't read them. The session files of Claude Code and
+  Gemini CLI are internal to those tools: if one changes its format, Usage Map stops counting it until it
+  is adapted.
 
 ## Requirements
 

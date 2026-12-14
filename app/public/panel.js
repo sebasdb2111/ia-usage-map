@@ -2,7 +2,7 @@
 // talks to the plugin's worker through `window.orca`; opened from the map server (/panel.html) it
 // reads /api/limits itself, which is how it is previewed while developing.
 import { setLang, t } from './i18n.js'
-import { el, legendLine, limitCard, limitsError, providerName, rel } from './limit-card.js'
+import { el, fmtTok, legendLine, limitCard, limitsError, providerName, rel } from './limit-card.js'
 
 const orca = globalThis.orca ?? null
 const $ = sel => document.querySelector(sel)
@@ -60,7 +60,7 @@ function render(force = false) {
   sub.classList.toggle('stale', !!d?.stale)
   if (d?.fetched_at) $('#sub-text').textContent = t(d.stale ? 'panel.liveStale' : 'panel.live', { when: rel(d.fetched_at) })
   const minute = Math.floor(Date.now() / 60000)
-  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
+  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.usage?.by_provider, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
   if (!force && sig === painted) return
   painted = sig
 
@@ -87,10 +87,22 @@ function render(force = false) {
     ...(limits.length
       ? limits.map(l => limitCard(l, { stale: d.stale, tip: tooltip, chartWidth: CHART_WIDTH, compact: true }))
       : d && provider !== 'all'
-        ? [el('div', { class: 'note', text: t('limits.noneForProvider', { provider: providerName(provider) }) })]
+        ? [el('div', { class: 'note', text: t(d.usage?.by_provider?.[provider] ? 'panel.noLimits' : 'limits.noneForProvider', { provider: providerName(provider) }) })]
         : []),
   )
   $('#legend').hidden = !limits.some(l => l.points)
+  renderUsage(d)
+}
+
+// Recent token usage of each provider whose sessions this machine keeps
+function renderUsage(d) {
+  const rows = Object.entries(d?.usage?.by_provider ?? {}).filter(([p]) => provider === 'all' || p === provider)
+  const table = $('#usage')
+  table.hidden = !rows.length
+  table.replaceChildren(
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: t('panel.usage') }), el('th', { scope: 'col', text: t('panel.day') }), el('th', { scope: 'col', text: t('panel.week') }))),
+    el('tbody', {}, ...rows.map(([p, u]) => el('tr', {}, el('td', { text: providerName(p) }), el('td', { text: fmtTok(u.tokens_24h) }), el('td', { text: fmtTok(u.tokens_7d) })))),
+  )
 }
 
 const show = v => {
@@ -117,12 +129,14 @@ $('#provider').addEventListener('change', e => {
   void (orca ? orca.storage.set(PROVIDER_KEY, provider) : localStorage.setItem(PROVIDER_KEY, provider))
   render(true)
 })
+// the map opens filtered to the provider shown here
 $('#open-map').addEventListener('click', async () => {
-  if (!orca) return void window.open(location.origin, '_blank', 'noopener')
+  const only = provider === 'all' ? '' : provider
+  if (!orca) return void window.open(location.origin + (only ? `/?provider=${encodeURIComponent(only)}` : ''), '_blank', 'noopener')
   try {
-    await orca.plugin.request('map.open')
+    await orca.plugin.request('map.open', { provider: only })
   } catch {
-    if (view?.url) await orca.shell?.openExternal(view.url)
+    if (view?.url) await orca.shell?.openExternal(view.url + (only ? `/?provider=${encodeURIComponent(only)}` : ''))
   }
 })
 

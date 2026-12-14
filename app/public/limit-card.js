@@ -43,6 +43,16 @@ export function svg(tag, attrs = {}, ...children) {
   return n
 }
 
+// "71.6 M", "14 k": a token count at a glance
+export function fmtTok(n) {
+  if (n === null || n === undefined) return '—'
+  if (n >= 1e9) return t('fmt.billions', { n: nf(n >= 1e10 ? 0 : 1).format(n / 1e9) })
+  if (n >= 1e8) return nf(0).format(n / 1e6) + ' M'
+  if (n >= 1e6) return nf(1).format(n / 1e6) + ' M'
+  if (n >= 1e3) return nf(0).format(n / 1e3) + ' k'
+  return nf(0).format(n)
+}
+
 // "38 s ago"
 export function rel(ts) {
   if (!ts) return '—'
