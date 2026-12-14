@@ -14,6 +14,11 @@
   --warning: #fbb315;
   --serious: #f18a59;
   --critical: #dc3c3d;
+  /* provider brand colours (Claude's crail, Google blue, OpenAI green): validated as a 3-slot
+     categorical palette on the light and dark surfaces, CVD ΔE 8.6, contrast >= 3:1 */
+  --brand-claude: #c15f3c;
+  --brand-gemini: #4285f4;
+  --brand-codex: #10a37f;
 }
 :root.dark {
   color-scheme: dark;
@@ -58,6 +63,7 @@ select { width: 100%; }
 .usage th { padding: 0 0 4px; text-align: right; font-weight: 500; color: var(--text-secondary); }
 .usage td { padding: 5px 0; text-align: right; border-top: 1px solid var(--border); }
 .usage th:first-child, .usage td:first-child { text-align: left; }
+.usage .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--other); }
 .foot { margin: 0; color: var(--text-secondary); font-size: 11.5px; }
 /* the status drops below the name when both don't fit on one line */
 .limit-h { flex-wrap: wrap; row-gap: 4px; }

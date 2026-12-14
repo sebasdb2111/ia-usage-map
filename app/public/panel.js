@@ -101,7 +101,7 @@ function renderUsage(d) {
   table.hidden = !rows.length
   table.replaceChildren(
     el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: t('panel.usage') }), el('th', { scope: 'col', text: t('panel.day') }), el('th', { scope: 'col', text: t('panel.week') }))),
-    el('tbody', {}, ...rows.map(([p, u]) => el('tr', {}, el('td', { text: providerName(p) }), el('td', { text: fmtTok(u.tokens_24h) }), el('td', { text: fmtTok(u.tokens_7d) })))),
+    el('tbody', {}, ...rows.map(([p, u]) => el('tr', {}, el('td', {}, el('span', { class: 'dot', 'aria-hidden': 'true', style: `background:var(--brand-${p}, var(--other))` }), providerName(p)), el('td', { text: fmtTok(u.tokens_24h) }), el('td', { text: fmtTok(u.tokens_7d) })))),
   )
 }
 

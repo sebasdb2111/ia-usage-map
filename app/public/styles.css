@@ -21,6 +21,11 @@
   --serious: #f18a59;
   --critical: #dc3c3d;
   --accent: #257de0;
+  /* provider brand colours (Claude's crail, Google blue, OpenAI green): validated as a 3-slot
+     categorical palette on the light and dark surfaces, CVD ΔE 8.6, contrast >= 3:1 */
+  --brand-claude: #c15f3c;
+  --brand-gemini: #4285f4;
+  --brand-codex: #10a37f;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {

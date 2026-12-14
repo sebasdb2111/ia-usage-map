@@ -373,6 +373,7 @@ function sessionOf(f) {
 // prompts are keyed by session and message ids, so reading a file again replaces, never adds.
 // Project keys start with "gemini." (Claude's start with "-"), which notes accept as they are.
 const GEMINI_PREFIX = 'gemini.'
+const providerOfProject = project => (project.startsWith(GEMINI_PREFIX) ? 'gemini' : 'claude')
 
 function geminiCandidates() {
   const out = []
@@ -679,20 +680,35 @@ function bump() {
 
 // Stable colour per project: the SLOTS projects with the most tokens across the
 // whole loaded history. It does not depend on the filters, so a filter never repaints.
+// Each provider has its own: picking a provider shows its own projects in colour, Gemini's too.
 function computeSlots() {
   const tot = new Map()
   for (const c of S.calls.values()) tot.set(c.project, (tot.get(c.project) || 0) + t(c))
-  const top = [...tot.entries()].sort((a, b) => b[1] - a[1]).slice(0, SLOTS)
+  const byProvider = new Map()
+  for (const entry of tot) {
+    const k = providerOfProject(entry[0])
+    if (!byProvider.has(k)) byProvider.set(k, [])
+    byProvider.get(k).push(entry)
+  }
   const next = new Map()
-  // keep the colour of projects that already had one and are still in the top
-  for (const [p] of top) if (S.slotOf.has(p)) next.set(p, S.slotOf.get(p))
-  const used = new Set(next.values())
-  for (const [p] of top) {
-    if (next.has(p)) continue
-    let i = 0
-    while (used.has(i)) i++
-    next.set(p, i)
-    used.add(i)
+  for (const list of byProvider.values()) {
+    const top = list.sort((a, b) => b[1] - a[1]).slice(0, SLOTS)
+    const used = new Set()
+    // keep the colour of projects that already had one and are still in the top
+    for (const [p] of top) {
+      const was = S.slotOf.get(p)
+      if (was !== undefined && !used.has(was)) {
+        next.set(p, was)
+        used.add(was)
+      }
+    }
+    for (const [p] of top) {
+      if (next.has(p)) continue
+      let i = 0
+      while (used.has(i)) i++
+      next.set(p, i)
+      used.add(i)
+    }
   }
   S.slotOf = next
 }
@@ -796,6 +812,10 @@ function summary(q) {
   const byPrompt = new Map()
   const byRun = new Map() // agentId -> agg (one subagent run)
   const buckets = Array.from({ length: nb }, () => new Map())
+  // the same tokens by provider: with no provider filter and more than one in the period, the
+  // timeline is stacked by provider (each in its own colour) instead of by project
+  const providerBuckets = Array.from({ length: nb }, () => new Map())
+  const providerTotals = new Map()
   const breaks = []
   const recentMs = now - 10 * 60000
 
@@ -840,7 +860,10 @@ function summary(q) {
     if (bi >= 0 && bi < nb) {
       const key = S.slotOf.has(c.project) ? c.project : '__others'
       buckets[bi].set(key, (buckets[bi].get(key) || 0) + tok)
+      const pkey = 'provider:' + (c.provider || 'claude')
+      providerBuckets[bi].set(pkey, (providerBuckets[bi].get(pkey) || 0) + tok)
     }
+    providerTotals.set(c.provider || 'claude', (providerTotals.get(c.provider || 'claude') || 0) + tok)
     if (c.i + c.cc > BREAK_MIN) {
       breaks.push({
         ts: c.ts,
@@ -912,10 +935,14 @@ function summary(q) {
     }),
   )
 
-  const series = [...S.slotOf.entries()]
-    .sort((a, b) => a[1] - b[1])
-    .map(([p, slot]) => ({ key: p, name: displayName(p), slot }))
-  series.push({ key: '__others', name: 'Other projects', slot: null })
+  const stack = !q.provider && providerTotals.size > 1 ? 'provider' : 'project'
+  const series =
+    stack === 'provider'
+      ? [...providerTotals.keys()]
+          .sort((a, b) => (a === 'claude' ? -1 : b === 'claude' ? 1 : a.localeCompare(b)))
+          .map(p => ({ key: 'provider:' + p, name: p, provider: p, slot: 'p:' + p }))
+      : [...S.slotOf.entries()].sort((a, b) => a[1] - b[1]).map(([p, slot]) => ({ key: p, name: displayName(p), slot }))
+  if (stack === 'project') series.push({ key: '__others', name: 'Other projects', slot: null })
 
   const result = {
     now,
@@ -947,8 +974,9 @@ function summary(q) {
     timeline: {
       start,
       bucket,
+      stack,
       series,
-      values: buckets.map((m, i) => ({ t: start + i * bucket, v: Object.fromEntries(m) })),
+      values: (stack === 'provider' ? providerBuckets : buckets).map((m, i) => ({ t: start + i * bucket, v: Object.fromEntries(m) })),
     },
   }
   result.alerts = evaluateAlerts(result, now)
@@ -1116,7 +1144,7 @@ function meta() {
     calls: S.calls.size,
     projects: [...projects.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([id]) => ({ id, name: displayName(id), slot: S.slotOf.get(id) ?? null })),
+      .map(([id]) => ({ id, name: displayName(id), provider: providerOfProject(id), slot: S.slotOf.get(id) ?? null })),
     agents: [...agents].sort(),
     skills: [...skills].sort(),
     models: [...models].sort(),

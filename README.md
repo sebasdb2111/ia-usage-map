@@ -33,7 +33,9 @@ day before it resets.
   - alerts;
   - notes per session or project.
 
-  The map has a provider filter and is available in English and Spanish.
+  The map has a provider filter and is available in English and Spanish. With more than one provider in
+  view, it is coloured by provider, each in its brand colour (Claude, Gemini, Codex); pick a provider to
+  see its own projects in colour.
 
 ## How the traffic light works
 

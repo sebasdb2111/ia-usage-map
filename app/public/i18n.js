@@ -7,6 +7,7 @@
 // key itself, so a half-finished translation still renders.
 
 export const en = {
+  'timeline.subOne': 'Tokens per {bucket}, stacked by project',
   'limits.notRecorded': "Orca doesn't record {provider}'s usage limits, so there is no forecast. Its usage is below.",
   'fmt.billions': '{n} B',
   'lightShort.green': 'On track',
@@ -188,6 +189,7 @@ export const en = {
   // usage over time
   'timeline.title': 'Usage over time',
   'timeline.sub': 'Tokens per {bucket}, stacked by project (the {n} with the most usage have their own colour)',
+  'timeline.subProvider': "Tokens per {bucket}, stacked by provider, each in its brand colour (pick a provider to see its projects)",
   'timeline.aria': 'Tokens over time by project',
   'timeline.interval': 'Interval',
   'timeline.total': 'Total',
@@ -332,6 +334,7 @@ export const en = {
 }
 
 export const es = {
+  'timeline.subOne': 'Tokens por {bucket}, apilados por proyecto',
   'limits.notRecorded': 'Orca no registra los límites de uso de {provider}, así que no hay previsión. Su consumo está debajo.',
   'fmt.billions': '{n} mil M',
   'lightShort.green': 'Vas bien',
@@ -513,6 +516,7 @@ export const es = {
   // usage over time
   'timeline.title': 'Consumo en el tiempo',
   'timeline.sub': 'Tokens por {bucket}, apilados por proyecto (los {n} con más consumo tienen color propio)',
+  'timeline.subProvider': 'Tokens por {bucket}, apilados por proveedor, cada uno con su color de marca (elige un proveedor para ver sus proyectos)',
   'timeline.aria': 'Tokens en el tiempo por proyecto',
   'timeline.interval': 'Intervalo',
   'timeline.total': 'Total',

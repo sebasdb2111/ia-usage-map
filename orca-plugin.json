@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "usage-map",
   "name": "Usage Map",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings and your Claude Code and Gemini CLI sessions: no token, no probes.",
   "license": "MIT",
   "author": {

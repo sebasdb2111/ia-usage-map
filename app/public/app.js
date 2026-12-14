@@ -59,7 +59,9 @@ function fmtTime(ts) {
   if (!ts) return '—'
   return new Date(ts).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
-const color = slot => (slot === null || slot === undefined ? 'var(--other)' : `var(--s${slot})`)
+// a project's colour slot (0–5), or a provider's ("p:gemini"), drawn in its brand colour
+const color = slot =>
+  slot === null || slot === undefined ? 'var(--other)' : typeof slot === 'string' && slot.startsWith('p:') ? `var(--brand-${slot.slice(2)}, var(--other))` : `var(--s${slot})`
 
 const swatch = slot => el('span', { class: 'swatch', style: `background:${color(slot)}` })
 const quote = text => t('quote', { text })
@@ -69,7 +71,7 @@ const MAIN_AGENT = '(main)'
 const OTHERS = '__others'
 const NO_PROMPT = '__none'
 const agentName = id => (id === MAIN_AGENT ? t('agent.main') : id)
-const seriesName = s => (s.key === OTHERS ? t('otherProjects') : s.name)
+const seriesName = s => (s.key === OTHERS ? t('otherProjects') : s.provider ? providerName(s.provider) : s.name)
 const promptText = p => (p.id === NO_PROMPT ? t('prompt.none') : p.text)
 // alert kind from the stable prefix of its id (`session-tokens:…`, `run:…`)
 function alertKind(a) {
@@ -309,17 +311,17 @@ function renderAll(live = false) {
       renderControls,
     )
   section('kpis', [data.totals, data.filters, data.range, data.agents], renderKpis)
-  section('now', data.sessions.filter(s => s.active), renderNow)
+  section('now', [byProvider(), data.sessions.filter(s => s.active)], renderNow)
   section('alerts', data.alerts, renderAlerts)
   section('timeline', [data.timeline, showTlTable], () => (hideTip(), renderTimeline()))
   section(
     'treemap',
-    [ui.marked, data.sessions.map(s => [s.id, s.project, s.tokens, s.active, s.note ?? null, s.last_prompt])],
+    [ui.marked, byProvider(), data.sessions.map(s => [s.id, s.project, s.tokens, s.active, s.note ?? null, s.last_prompt])],
     () => (hideTip(), renderTreemap()),
   )
   // the table, by the columns the current tab shows
   const def = TABLES[ui.tab]
-  section('table', [ui.tab, ui.sort, ui.marked, def.rows().map(r => [def.cols.map(c => r[c.key]), r.note ?? null])], renderTable)
+  section('table', [ui.tab, ui.sort, ui.marked, byProvider(), def.rows().map(r => [def.cols.map(c => r[c.key]), r.note ?? null])], renderTable)
   renderProviderNote()
 }
 
@@ -378,8 +380,16 @@ function renderKpis() {
   )
 }
 
+// With no provider filter and several providers in the period, everything is coloured by provider
+// (the timeline is then stacked by provider too); otherwise by project.
+const byProvider = () => data?.timeline?.stack === 'provider'
+// coloured by provider, each project keeps a tint of its own (from its stable colour slot) so the
+// projects of one provider stay apart on the map
+const TINTS = [0.46, 0.36, 0.28, 0.42, 0.32, 0.24]
+const tintOf = id => TINTS[meta.projects.find(x => x.id === id)?.slot] ?? 0.18
 function slotOfProject(id) {
   const p = meta.projects.find(x => x.id === id)
+  if (byProvider()) return 'p:' + (p?.provider || (String(id).startsWith('gemini.') ? 'gemini' : 'claude'))
   return p ? p.slot : null
 }
 function projectName(id) {
@@ -518,7 +528,7 @@ function renderTimeline() {
   const vals = tl.values
   const present = tl.series.filter(s => vals.some(v => v.v[s.key]))
   const bucket = t(has('bucket.' + tl.bucket) ? 'bucket.' + tl.bucket : 'bucket.other')
-  $('#tl-sub').textContent = t('timeline.sub', { bucket, n: present.filter(s => s.slot !== null).length })
+  $('#tl-sub').textContent = byProvider() ? t('timeline.subProvider', { bucket }) : (n => (n > 1 ? t('timeline.sub', { bucket, n }) : t('timeline.subOne', { bucket })))(present.filter(s => s.slot !== null).length)
   $('#legend').replaceChildren(...present.map(s => el('span', {}, swatch(s.slot), seriesName(s))))
 
   const host = $('#timeline')
@@ -691,7 +701,7 @@ function renderTreemap() {
       if (w < 1 || h < 1) continue
       const slot = slotOfProject(s.project)
       const cell = svg('g', { class: 'tm-session', tabindex: 0, role: 'button', 'aria-label': t('map.cellAria', { project: projectName(s.project), id: s.id.slice(0, 8), tok: fmtTok(s.tokens) }) })
-      cell.append(svg('rect', { x, y: yy, width: w, height: h, rx: Math.min(3, w / 2, h / 2), fill: color(slot), 'fill-opacity': 0.32 }))
+      cell.append(svg('rect', { x, y: yy, width: w, height: h, rx: Math.min(3, w / 2, h / 2), fill: color(slot), 'fill-opacity': byProvider() ? tintOf(s.project) : 0.32 }))
       if (s.active) cell.append(svg('rect', { class: 'tm-active', x: x + 1, y: yy + 1, width: Math.max(0, w - 2), height: Math.max(0, h - 2), rx: 3 }))
       if (w > 70 && h > 30) {
         cell.append(svg('text', { class: 'tm-label', x: x + 6, y: yy + 15, text: fitText(`${fmtTok(s.tokens)}${s.active ? ' · ' + t('active.tag') : ''}${s.note ? ' ✎' : ''}`, w - 10) }))
@@ -745,7 +755,7 @@ const TABLES = {
   projects: {
     rows: () => (ui.marked ? data.projects.filter(p => p.note) : data.projects),
     cols: [
-      { key: 'name', label: 'col.project', render: r => nameCell(r.slot, r.name) },
+      { key: 'name', label: 'col.project', render: r => nameCell(slotOfProject(r.id), r.name) },
       { key: 'note', label: 'col.mark', render: r => markChip(r.note), sortVal: r => (r.note ? r.note.mark || 'z' : '') },
       { key: 'tokens', label: 'col.tokens', num: true, fmt: fmtTok },
       { key: 'share', label: 'col.share', num: true, sortVal: r => r.tokens, render: r => fmtPct(data.totals.tokens ? (100 * r.tokens) / data.totals.tokens : null) },
@@ -1016,7 +1026,7 @@ function renderSessionDrawer(d, silent) {
   const body = $('#drawer-body')
   const scroll = body.scrollTop
   const [top, noteSlot, bottom] = drawerSlots()
-  $('#drawer-title').replaceChildren(el('span', { class: 'name' }, swatch(d.slot), `${d.project_name} · ${d.id.slice(0, 8)}`))
+  $('#drawer-title').replaceChildren(el('span', { class: 'name' }, swatch(slotOfProject(d.project)), `${d.project_name} · ${d.id.slice(0, 8)}`))
   const resume = d.cwd ? `cd ${shQuote(d.cwd)} && claude --resume ${d.id}` : `claude --resume ${d.id}`
   const prompts = d.prompts.slice().reverse()
   top.replaceChildren(
@@ -1037,10 +1047,10 @@ function renderSessionDrawer(d, silent) {
   placeEditor(noteSlot, 'session:' + d.id, stateNotes['session:' + d.id], silent)
   bottom.replaceChildren(
     el('div', {}, el('h2', { text: t('drawer.messages', { n: d.prompts.length }) }), el('p', { class: 'sub', text: t('drawer.messagesSub') }),
-      listItems(prompts.map(p => ({ title: promptText(p), meta: t('drawer.promptMeta', { when: fmtTime(p.ts), calls: fmtInt(p.calls), runs: fmtInt(p.subagent_runs) }), tokens: p.tokens })), d.slot)),
+      listItems(prompts.map(p => ({ title: promptText(p), meta: t('drawer.promptMeta', { when: fmtTime(p.ts), calls: fmtInt(p.calls), runs: fmtInt(p.subagent_runs) }), tokens: p.tokens })), slotOfProject(d.project))),
     d.runs.length
       ? el('div', {}, el('h2', { text: t('drawer.subagents', { n: d.runs.length }) }),
-          listItems(d.runs.map(r => ({ title: `${r.type}${r.description ? ' · ' + r.description : ''}`, meta: `${t('drawer.runMeta', { model: r.model || t('drawer.unknownModel'), calls: fmtInt(r.calls), cache: fmtPct(r.cache_pct) })}${r.prompt ? ' · ' + quote(r.prompt.slice(0, 80)) : ''}`, tokens: r.tokens })), d.slot))
+          listItems(d.runs.map(r => ({ title: `${r.type}${r.description ? ' · ' + r.description : ''}`, meta: `${t('drawer.runMeta', { model: r.model || t('drawer.unknownModel'), calls: fmtInt(r.calls), cache: fmtPct(r.cache_pct) })}${r.prompt ? ' · ' + quote(r.prompt.slice(0, 80)) : ''}`, tokens: r.tokens })), slotOfProject(d.project)))
       : '',
   )
   if (silent) body.scrollTop = scroll
