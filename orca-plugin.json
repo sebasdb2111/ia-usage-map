@@ -1,0 +1,64 @@
+{
+  "manifestVersion": 2,
+  "id": "usage-map",
+  "name": "Usage Map",
+  "version": "0.1.0",
+  "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings: no token, no probes. Token and session details cover Claude Code only, for now.",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "settings:own" },
+    { "kind": "storage:own" },
+    { "kind": "notifications:show" },
+    { "kind": "agent:read" }
+  ],
+  "contributes": {
+    "commands": [
+      { "id": "open", "title": "Usage Map: show the usage limits panel" },
+      { "id": "open-map", "title": "Usage Map: open the full usage map in the browser" },
+      { "id": "refresh", "title": "Usage Map: read the usage limits now" }
+    ],
+    "statusBarItems": [
+      { "id": "limits", "text": "Usage …", "icon": "gauge", "tooltip": "Usage Map is starting", "command": "open" }
+    ],
+    "panels": [
+      { "id": "limits", "title": "Usage", "icon": "gauge", "entry": "src/panel.tsx", "ui": "components" }
+    ],
+    "events": [{ "on": "agent.status.changed" }],
+    "settings": [
+      {
+        "key": "notify",
+        "title": "Notify when a limit gets worse",
+        "description": "Send a notification when a usage limit turns orange (will hit the limit before it resets) or red.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "port",
+        "title": "Map port",
+        "description": "Local port of the full usage map page.",
+        "type": "string",
+        "default": "4378"
+      },
+      {
+        "key": "hostname",
+        "title": "Map hostname",
+        "description": "Name the map page is served under. Any name ending in .localhost works with no setup.",
+        "type": "string",
+        "default": "usage-map.localhost"
+      },
+      {
+        "key": "days",
+        "title": "Days of history",
+        "description": "How many days of Claude Code transcripts the map loads.",
+        "type": "string",
+        "default": "7"
+      }
+    ]
+  }
+}

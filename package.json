@@ -1,0 +1,14 @@
+{
+  "name": "orca-usage-map",
+  "private": true,
+  "description": "Usage Map plugin for Orca: development tooling only (Orca loads the plugin without installing anything).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "orca plugin test ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8"
+  }
+}

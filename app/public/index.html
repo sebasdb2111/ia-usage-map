@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="app.title">Usage map</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div class="brand">
+      <h1 data-i18n="app.title">Usage map</h1>
+      <span id="live" class="live" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="live-text" data-i18n="live.connecting">Connecting…</span></span>
+    </div>
+    <div class="actions">
+      <button id="btn-refresh" type="button" data-i18n="btn.refresh">Refresh now</button>
+      <label class="inline"><span data-i18n="history.label">Loaded history</span>
+        <select id="history">
+          <option value="1" data-i18n="days" data-i18n-n="1">1 day</option>
+          <option value="7" data-i18n="days" data-i18n-n="7">7 days</option>
+          <option value="14" data-i18n="days" data-i18n-n="14">14 days</option>
+          <option value="30" data-i18n="days" data-i18n-n="30">30 days</option>
+          <option value="90" data-i18n="days" data-i18n-n="90">90 days</option>
+        </select>
+      </label>
+      <button id="btn-thresholds" type="button" data-i18n="btn.thresholds">Thresholds</button>
+      <label class="inline toggle"><input type="checkbox" id="notify"> <span data-i18n="notify.label">Browser notifications</span></label>
+      <select id="lang" aria-label="Language" data-i18n-attr="aria-label:lang.label"></select>
+    </div>
+  </header>
+
+  <nav class="filters" aria-label="Filters" data-i18n-attr="aria-label:filters.aria">
+    <div class="seg" id="ranges" role="group" aria-label="Period" data-i18n-attr="aria-label:ranges.aria">
+      <button type="button" data-range="1h">1 h</button>
+      <button type="button" data-range="6h">6 h</button>
+      <button type="button" data-range="24h">24 h</button>
+      <button type="button" data-range="7d" data-i18n="days" data-i18n-n="7">7 days</button>
+      <button type="button" data-range="30d" data-i18n="days" data-i18n-n="30">30 days</button>
+      <button type="button" data-range="all" data-i18n="range.all">All</button>
+    </div>
+    <select id="f-project" aria-label="Project" data-i18n-attr="aria-label:filter.project"></select>
+    <select id="f-provider" aria-label="Provider" data-i18n-attr="aria-label:filter.provider"></select>
+    <select id="f-agent" aria-label="Subagent" data-i18n-attr="aria-label:filter.agent"></select>
+    <select id="f-skill" aria-label="Skill" data-i18n-attr="aria-label:filter.skill"></select>
+    <select id="f-model" aria-label="Model" data-i18n-attr="aria-label:filter.model"></select>
+    <label class="inline"><input type="checkbox" id="f-marked"> <span data-i18n="filter.marked">Only with a note or mark</span></label>
+    <button id="btn-clear" class="ghost" type="button" data-i18n="filter.clear">Clear filters</button>
+  </nav>
+
+  <main id="main">
+    <div class="load-banner" id="load-banner" role="status" hidden>
+      <span id="load-text" data-i18n="load.initial">Loading history…</span>
+      <div class="load-bar" id="load-bar" role="progressbar" aria-label="Loading progress" data-i18n-attr="aria-label:load.aria" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="load-fill" id="load-fill"></div></div>
+    </div>
+    <section class="card" id="limits-card" aria-labelledby="limits-h">
+      <div class="card-h"><h2 id="limits-h" data-i18n="limits.title">Usage limits</h2><p class="sub" id="limits-sub"></p></div>
+      <div id="limits" class="limits"></div>
+    </section>
+    <div class="provider-note" id="provider-note" role="status" hidden></div>
+    <section class="kpis" id="kpis" aria-label="Summary" data-i18n-attr="aria-label:kpis.aria"></section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-h"><h2 data-i18n="now.title">Right now</h2><p class="sub" data-i18n="now.sub">Sessions active in the last 5 minutes</p></div>
+        <div id="now" class="now"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h2><span data-i18n="alerts.title">Alerts</span> <span id="alerts-count" class="count"></span></h2><p class="sub" data-i18n="alerts.sub">Based on the thresholds; recalculated on every change</p></div>
+        <div id="alerts" class="alerts"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-h">
+        <h2 data-i18n="timeline.title">Usage over time</h2>
+        <p class="sub" id="tl-sub"></p>
+        <button class="ghost" id="tl-table-btn" type="button" data-i18n="table.show">Show table</button>
+      </div>
+      <div id="legend" class="legend"></div>
+      <div id="timeline" class="chart"></div>
+      <div id="tl-table" class="table-wrap" hidden></div>
+    </section>
+
+    <section class="card">
+      <div class="card-h">
+        <h2 data-i18n="map.title">Map</h2>
+        <p class="sub" data-i18n="map.sub">Each block is a project with its sessions inside; the area is proportional to tokens. Click a session to see its details.</p>
+      </div>
+      <div id="treemap" class="treemap"></div>
+    </section>
+
+    <section class="card">
+      <div class="tabs" role="tablist" id="tabs">
+        <button type="button" role="tab" data-tab="sessions" data-i18n="tab.sessions">Sessions</button>
+        <button type="button" role="tab" data-tab="projects" data-i18n="tab.projects">Projects</button>
+        <button type="button" role="tab" data-tab="agents" data-i18n="tab.agents">Subagents</button>
+        <button type="button" role="tab" data-tab="runs" data-i18n="tab.runs">Subagent runs</button>
+        <button type="button" role="tab" data-tab="skills" data-i18n="tab.skills">Skills</button>
+        <button type="button" role="tab" data-tab="models" data-i18n="tab.models">Models</button>
+        <button type="button" role="tab" data-tab="prompts" data-i18n="tab.prompts">Most expensive messages</button>
+        <button type="button" role="tab" data-tab="breaks" data-i18n="tab.breaks">Cache breaks</button>
+      </div>
+      <div id="table" class="table-wrap"></div>
+    </section>
+  </main>
+
+  <aside id="drawer" class="drawer" hidden aria-label="Details" data-i18n-attr="aria-label:drawer.aria">
+    <div class="drawer-h">
+      <h2 id="drawer-title"></h2>
+      <button type="button" class="ghost" id="drawer-close" aria-label="Close" data-i18n-attr="aria-label:drawer.close">✕</button>
+    </div>
+    <div id="drawer-body"></div>
+  </aside>
+
+  <dialog id="dlg-thresholds">
+    <form method="dialog" id="form-thresholds">
+      <h2 data-i18n="thr.title">Alert thresholds</h2>
+      <p class="sub" data-i18n="thr.sub">A value of 0 turns the alert off. Tokens are given in millions.</p>
+      <label><span data-i18n="thr.session.pre">Session with more than</span> <input type="number" min="0" step="1" name="sessionTokens"> <span data-i18n="thr.session.post">M tokens in the period</span></label>
+      <label><span data-i18n="thr.prompt.pre">Message of yours costing more than</span> <input type="number" min="0" step="1" name="promptTokens"> <span data-i18n="thr.prompt.post">M tokens</span></label>
+      <label><span data-i18n="thr.run.pre">Subagent run of more than</span> <input type="number" min="0" step="1" name="subagentRunTokens"> <span data-i18n="thr.run.post">M tokens</span></label>
+      <label><span data-i18n="thr.burn.pre">Active session spending more than</span> <input type="number" min="0" step="1" name="burn10min"> <span data-i18n="thr.burn.post">M tokens in 10 minutes</span></label>
+      <label><span data-i18n="thr.cache.pre">Cache below</span> <input type="number" min="0" max="100" step="1" name="minCachePct"> <span data-i18n="thr.cache.post">% (sessions over 5 M tokens)</span></label>
+      <div class="dlg-actions">
+        <button type="button" class="ghost" id="thr-cancel" data-i18n="btn.cancel">Cancel</button>
+        <button type="submit" id="thr-save" data-i18n="btn.save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
