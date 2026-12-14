@@ -1,5 +1,5 @@
 {
-  "name": "orca-usage-map",
+  "name": "ia-usage-map",
   "private": true,
   "description": "Usage Map plugin for Orca: development tooling only (Orca loads the plugin without installing anything).",
   "license": "MIT",

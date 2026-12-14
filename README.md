@@ -64,7 +64,7 @@ week), so a burst of intensive work shows up straight away.
 From a Git repository:
 
 ```sh
-orca plugin install https://github.com/<owner>/orca-usage-map
+orca plugin install https://github.com/sebasdb2111/ia-usage-map
 ```
 
 Orca shows the access the plugin asks for, and you approve it. It asks for:
