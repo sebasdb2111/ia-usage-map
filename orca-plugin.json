@@ -5,6 +5,41 @@
   "version": "0.1.0",
   "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings: no token, no probes. Token and session details cover Claude Code only, for now.",
   "license": "MIT",
+  "author": {
+    "name": "Sebastian Diez Buades",
+    "url": "https://github.com/sebasdb2111"
+  },
+  "repository": "https://github.com/sebasdb2111/ia-usage-map",
+  "homepage": "https://github.com/sebasdb2111/ia-usage-map",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "The Usage panel with three example Claude limits, from on track to will hit the limit, beside the status bar text."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/panel.png",
+      "alt": "The Usage panel in dark and light themes: traffic light, % used, reset, forecast chart and pace for example Claude and Codex limits.",
+      "caption": "Every limit at a glance, in Orca's theme."
+    },
+    {
+      "path": "assets/screenshots/map.png",
+      "alt": "The usage map in the browser: Claude's limit cards with forecast charts, token totals, the active session and alerts. Example data.",
+      "caption": "The full map: limits, totals and what is running now.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshots/sessions.png",
+      "alt": "The usage map in light theme: a treemap of example projects and sessions sized by tokens, and the sessions table.",
+      "caption": "Where your usage goes, by project and session.",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshots/map-es.png",
+      "alt": "El mapa de uso en español con los límites de Claude y Codex de ejemplo, los totales y el consumo en el tiempo.",
+      "caption": "También en español."
+    }
+  ],
   "engines": {
     "orca": ">=1.4.291"
   },
@@ -12,24 +47,56 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "capabilities": [
-    { "kind": "settings:own" },
-    { "kind": "storage:own" },
-    { "kind": "notifications:show" },
-    { "kind": "agent:read" }
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "agent:read"
+    }
   ],
   "contributes": {
     "commands": [
-      { "id": "open", "title": "Usage Map: show the usage limits panel" },
-      { "id": "open-map", "title": "Usage Map: open the full usage map in the browser" },
-      { "id": "refresh", "title": "Usage Map: read the usage limits now" }
+      {
+        "id": "open",
+        "title": "Usage Map: show the usage limits panel"
+      },
+      {
+        "id": "open-map",
+        "title": "Usage Map: open the full usage map in the browser"
+      },
+      {
+        "id": "refresh",
+        "title": "Usage Map: read the usage limits now"
+      }
     ],
     "statusBarItems": [
-      { "id": "limits", "text": "Usage …", "icon": "gauge", "tooltip": "Usage Map is starting", "command": "open" }
+      {
+        "id": "limits",
+        "text": "Usage …",
+        "icon": "gauge",
+        "tooltip": "Usage Map is starting",
+        "command": "open"
+      }
     ],
     "panels": [
-      { "id": "limits", "title": "Usage", "icon": "gauge", "entry": "app/public/panel.html" }
+      {
+        "id": "limits",
+        "title": "Usage",
+        "icon": "gauge",
+        "entry": "app/public/panel.html"
+      }
     ],
-    "events": [{ "on": "agent.status.changed" }],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
     "settings": [
       {
         "key": "notify",

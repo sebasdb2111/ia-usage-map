@@ -6,6 +6,8 @@ import { el, legendLine, limitCard, limitsError, providerName, rel } from './lim
 
 const orca = globalThis.orca ?? null
 const $ = sel => document.querySelector(sel)
+// preview only (outside Orca): ?theme=light|dark, ?lang=en|es and ?provider=<id> pin what it shows
+const preview = new URLSearchParams(orca ? '' : location.search)
 const PROVIDER_KEY = 'panel.provider'
 const CHART_WIDTH = 320 // narrower than the map's 360: larger axis text in a sidebar
 
@@ -14,7 +16,7 @@ let provider = 'all'
 let painted = ''
 
 // Orca's language when it is Spanish, English otherwise
-const lang = setLang(String(orca?.locale ?? navigator.language ?? 'en').toLowerCase().startsWith('es') ? 'es' : 'en')
+const lang = setLang(String(orca?.locale ?? preview.get('lang') ?? navigator.language ?? 'en').toLowerCase().startsWith('es') ? 'es' : 'en')
 document.documentElement.lang = lang
 for (const [sel, key] of [['#title', 'limits.title'], ['#refresh', 'btn.refresh'], ['#open-map', 'panel.openMap'], ['#foot', 'panel.foot']])
   $(sel).textContent = t(key)
@@ -30,7 +32,7 @@ $('#legend').append(
 // Theme: Orca puts `light`/`dark` on <html>; the preview follows the system.
 const setDark = dark => document.documentElement.classList.toggle('dark', dark)
 if (orca) orca.on('theme', ({ colorScheme }) => setDark(colorScheme === 'dark'))
-else setDark(matchMedia('(prefers-color-scheme: dark)').matches)
+else setDark(preview.has('theme') ? preview.get('theme') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
 
 // Hover tooltip of the charts
 const tip = $('#tooltip')
@@ -124,7 +126,7 @@ $('#open-map').addEventListener('click', async () => {
   }
 })
 
-provider = String((orca ? await orca.storage.get(PROVIDER_KEY).catch(() => null) : localStorage.getItem(PROVIDER_KEY)) ?? 'all')
+provider = String((orca ? await orca.storage.get(PROVIDER_KEY).catch(() => null) : (preview.get('provider') ?? localStorage.getItem(PROVIDER_KEY))) ?? 'all')
 if (orca) orca.plugin.on('limits.changed', show)
 await load()
 // keeps "checked 12 s ago" current; the preview also polls the server

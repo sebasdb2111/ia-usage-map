@@ -1,5 +1,7 @@
 # Usage Map for Orca
 
+![Usage Map: the Usage panel and the status bar text, with example data](assets/cover.png)
+
 **Know before you run out.** Usage Map forecasts your AI usage limits at your current pace, and shows
 the result as a traffic light in Orca's status bar. It also adds a summary panel and a live map of
 where your usage goes.
@@ -62,7 +64,7 @@ week), so a burst of intensive work shows up straight away.
 
 ## Install
 
-From a Git repository:
+From Orca's community catalog: Settings → Plugins, search for **Usage Map**. Or from this repository:
 
 ```sh
 orca plugin install https://github.com/sebasdb2111/ia-usage-map
@@ -110,6 +112,10 @@ npm run check               # type-check
 orca plugin test .          # worker tests
 orca plugin dev load .      # load this folder into Orca as a development plugin
 ```
+
+To try the map without your own history, or to take screenshots, generate fictional data and start
+the server on it (`scripts/demo-data.mjs` says how). The catalog images in `assets/` were taken that
+way: nothing in them comes from a real account.
 
 | Path | What it is |
 | :--- | :--- |
