@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "ia-usage-map",
   "name": "IA Usage Map",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings and your Claude Code and Gemini CLI sessions: no token, no probes.",
   "license": "MIT",
   "author": {
@@ -23,8 +23,8 @@
       "caption": "Every limit at a glance, in Orca's theme."
     },
     {
-      "path": "assets/screenshots/days-es.png",
-      "alt": "Días de uso de lunes a viernes con horario, y la previsión semanal de un límite de Claude de ejemplo que se salta noches y fin de semana.",
+      "path": "assets/screenshots/days.png",
+      "alt": "Days of use Monday to Friday with their hours, and the weekly forecast of an example Claude limit that skips nights and the weekend.",
       "caption": "Weekly forecasts that skip the days and hours you don’t use AI."
     },
     {
@@ -43,6 +43,11 @@
       "path": "assets/screenshots/map-es.png",
       "alt": "El mapa de uso en español, filtrado por Claude: límites de ejemplo con su previsión, totales y la sesión activa.",
       "caption": "También en español."
+    },
+    {
+      "path": "assets/screenshots/days-es.png",
+      "alt": "Días de uso de lunes a viernes con horario, y la previsión semanal de un límite de Claude de ejemplo que se salta noches y fin de semana.",
+      "caption": "Los días de uso, también en español."
     }
   ],
   "engines": {
