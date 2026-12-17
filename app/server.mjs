@@ -85,6 +85,12 @@ const CACHE = createTranscriptCache({ dir: path.join(DATA_DIR, 'cache', 'claude'
 const QUIET_MS = 5 * 60 * 1000
 const LIMITS_FILE = process.env.LIMITS_FILE || path.join(DATA_DIR, 'limits.json')
 const POLL_MS = 2000
+// Each poll checks only the sessions active lately, and their folders for new files (another
+// session in the same project, a new subagent); every session on disk is checked every
+// FULL_SCAN_MS. A stat per file of the whole history, every 2 s, kept a tenth of a core busy.
+const FULL_SCAN_MS = 30_000
+const HOT_MS = 10 * 60 * 1000
+let lastFullScan = 0
 const IDLE_GAP_MS = 5 * 60 * 1000
 const ACTIVE_MS = 5 * 60 * 1000
 const BREAK_MIN = 100000
@@ -657,17 +663,72 @@ async function initialLoad() {
   }
   computeSlots()
   S.loading = false
+  lastFullScan = Date.now()
   CACHE.prune()
   bump()
 }
 let loadGeneration = 0
+
+// The Claude sessions modified in the last HOT_MS, and the files their folders hold that the
+// store doesn't know yet.
+function hotCandidates(now) {
+  const out = new Map()
+  const dirs = new Set()
+  for (const f of S.files.values()) {
+    if (f.info.provider === 'gemini' || now - f.mtime > HOT_MS) continue
+    try {
+      out.set(f.path, { p: f.path, st: fs.statSync(f.path) })
+    } catch {
+      continue
+    }
+    const dir = path.dirname(f.path)
+    dirs.add(dir)
+    if (f.info.kind === 'main') dirs.add(path.join(dir, f.info.session, 'subagents'))
+  }
+  for (const dir of dirs) {
+    let names
+    try {
+      names = fs.readdirSync(dir)
+    } catch {
+      continue
+    }
+    for (const n of names) {
+      const p = path.join(dir, n)
+      if (!n.endsWith('.jsonl') || S.files.has(p)) continue
+      try {
+        const st = fs.statSync(p)
+        if (st.isFile()) out.set(p, { p, st })
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+  }
+  return out.values()
+}
+
+// The Gemini sessions modified in the last HOT_MS (new ones come with the full scan).
+function hotGemini(now) {
+  const out = []
+  for (const f of S.files.values()) {
+    if (f.info.provider !== 'gemini' || now - f.mtime > HOT_MS) continue
+    try {
+      out.push({ p: f.path, st: fs.statSync(f.path), project: f.info.project })
+    } catch {
+      /* gone */
+    }
+  }
+  return out
+}
 
 function poll() {
   if (!S || S.loading || polling) return
   polling = true
   let changed = false
   try {
-    for (const { p, st } of listCandidates()) {
+    const now = Date.now()
+    const full = now - lastFullScan >= FULL_SCAN_MS
+    if (full) lastFullScan = now
+    for (const { p, st } of full ? listCandidates() : hotCandidates(now)) {
       let f = S.files.get(p)
       if (!f) {
         if (st.mtimeMs < S.cutoff) continue
@@ -681,12 +742,11 @@ function poll() {
         changed = true
       }
     }
-    for (const c of geminiCandidates()) {
+    for (const c of full ? geminiCandidates() : hotGemini(now)) {
       const f = S.files.get(c.p)
       if (!f && c.st.mtimeMs < S.cutoff) continue
       if (!f || c.st.size !== f.size || c.st.mtimeMs !== f.mtime) changed = readGemini(c) || changed
     }
-    const now = Date.now()
     for (const f of S.files.values()) if (f.pending?.length && now - f.mtime >= QUIET_MS) persist(f)
   } finally {
     polling = false
