@@ -133,7 +133,8 @@ function fmtAxis(ts, weekly) {
   const hm = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
   return weekly ? `${d.toLocaleDateString(locale, { weekday: 'short', day: 'numeric' })}, ${hm}` : hm
 }
-export const fmtRate = (perH, weekly) => (weekly ? t('rate.day', { v: nf(1).format(perH * 24) }) : t('rate.hour', { v: nf(1).format(perH) }))
+// a weekly pace reads per day of use: `day_ms` (24 h unless hours are set)
+export const fmtRate = (perH, weekly, dayMs = 86400000) => (weekly ? t('rate.day', { v: nf(1).format((perH * dayMs) / 3600000) }) : t('rate.hour', { v: nf(1).format(perH) }))
 const valueAtPoints = (pts, ts) => {
   if (ts <= pts[0][0]) return pts[0][1]
   for (let i = pts.length - 1; i >= 0; i--) {
@@ -149,7 +150,7 @@ export function projectionText(l) {
   const weekly = l.group === 'weekly'
   if (l.status === 'blocked') return t('proj.blocked', { when: fmtWhen(l.resets_at) })
   const basis = t(`basis.${l.rate_basis === 'recent' ? 'recent' : 'avg'}.${weekly ? (l.off?.length && l.rate_basis === 'recent' ? 'weekDays' : 'week') : 'window'}`)
-  const rate = fmtRate(l.rate_per_h, weekly)
+  const rate = fmtRate(l.rate_per_h, weekly, l.day_ms)
   if (l.cap_at) return t('proj.cap', { basis, rate, when: fmtWhen(l.cap_at), dur: fmtDur(l.resets_at - l.cap_at) })
   return t('proj.end', { basis, rate, pct: pct0(l.projected) })
 }
@@ -225,7 +226,7 @@ function limitChart(l, tip, W = 360, H = 124) {
       el('div', { class: 'tt-title', text: fmtWhen(ts) }),
       el('div', { class: 'tt-row' }, el('span', { class: 'key', style: `background:${past ? 'var(--text-primary)' : LIGHT_COLOR[l.status]}` }), el('b', { text: pct0(v) }), el('span', { text: t(past ? 'chart.actual' : 'chart.forecast') })),
       el('div', { class: 'tt-row' }, el('span', { class: 'key', style: 'background:var(--axis)' }), el('b', { text: pct0(valueAtPoints(even, ts)) }), el('span', { text: t('chart.even') })),
-      near ? el('div', { class: 'tt-text', text: t('chart.hidden', { days: dayList(near[0], near[1]) }) }) : null,
+      near ? el('div', { class: 'tt-text', text: hiddenText(near[0], near[1]) }) : null,
     ].filter(Boolean))
   }
   hit.addEventListener('pointerenter', tipAt)
@@ -241,6 +242,10 @@ function limitChart(l, tip, W = 360, H = 124) {
   return svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('chart.aria', { label: limitLabel(l), pct: pct0(u), text: projectionText(l) }) }, ...g)
 }
 
+// what a break on the axis leaves out: "sábado y domingo", or "de vie., 17:00 a lun., 08:00"
+const isMidnight = ts => new Date(ts).getHours() === 0 && new Date(ts).getMinutes() === 0
+const dayTime = ts => new Date(ts).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const hiddenText = (a, b) => (isMidnight(a) && isMidnight(b) ? t('chart.hidden', { days: dayList(a, b) }) : t('chart.hiddenSpan', { from: dayTime(a), to: dayTime(b) }))
 // "sábado y domingo": the whole days from a local midnight `a` up to `b`
 function dayList(a, b) {
   const names = []
@@ -283,7 +288,7 @@ export function limitCard(l, { stale = false, tip = null, chartWidth = 360, comp
       kids.push(
         el('p', {
           class: 'muted',
-          text: t('limit.budget', { rate: fmtRate(l.budget_per_h, l.group === 'weekly'), pct: pct0(l.uniform) }),
+          text: t('limit.budget', { rate: fmtRate(l.budget_per_h, l.group === 'weekly', l.day_ms), pct: pct0(l.uniform) }),
         }),
       )
   } else if (l.status === 'idle') kids.push(el('p', { class: 'muted', text: t('limit.idle') }))
@@ -292,7 +297,7 @@ export function limitCard(l, { stale = false, tip = null, chartWidth = 360, comp
 }
 
 // "28.1%/h", "14.5%/day"
-const fmtRateShort = (perH, weekly) => (weekly ? t('rateShort.day', { v: nf(1).format(perH * 24) }) : t('rateShort.hour', { v: nf(1).format(perH) }))
+const fmtRateShort = (perH, weekly, dayMs = 86400000) => (weekly ? t('rateShort.day', { v: nf(1).format((perH * dayMs) / 3600000) }) : t('rateShort.hour', { v: nf(1).format(perH) }))
 
 // The card at a glance, for a narrow column: the short status, % used with the reset beside it,
 // a lower chart, and the forecast and pace in two short lines. The full sentences stay one hover
@@ -318,14 +323,14 @@ function compactCard(l, { stale, tip, chartWidth }) {
         : l.cap_at
           ? t('card.cap', { when: fmtWhenShort(l.cap_at), dur: fmtDur(l.resets_at - l.cap_at) })
           : t('card.end', { pct: pct0(l.projected) })
-    const pace = t('card.pace', { rate: fmtRateShort(l.rate_per_h, weekly) })
-    const budget = l.status !== 'blocked' && l.budget_per_h !== null && l.budget_per_h !== undefined ? t('card.budget', { rate: fmtRateShort(l.budget_per_h, weekly) }) : null
+    const pace = t('card.pace', { rate: fmtRateShort(l.rate_per_h, weekly, l.day_ms) })
+    const budget = l.status !== 'blocked' && l.budget_per_h !== null && l.budget_per_h !== undefined ? t('card.budget', { rate: fmtRateShort(l.budget_per_h, weekly, l.day_ms) }) : null
     kids.push(
       el('div', { class: 'limit-chart' }, limitChart(l, tip, chartWidth, 92)),
       el('p', { class: 'fact', title: projectionText(l), text: fact }),
       el('p', {
         class: 'muted',
-        title: budget ? t('limit.budget', { rate: fmtRate(l.budget_per_h, weekly), pct: pct0(l.uniform) }) : null,
+        title: budget ? t('limit.budget', { rate: fmtRate(l.budget_per_h, weekly, l.day_ms), pct: pct0(l.uniform) }) : null,
         text: budget ? `${pace} · ${budget}` : pace,
       }),
     )
@@ -334,10 +339,11 @@ function compactCard(l, { stale, tip, chartWidth }) {
   return el('article', { class: `limit compact ${l.status}${stale ? ' stale' : ''}` }, ...kids)
 }
 
-// The days AI is used on: a dropdown like the provider picker, closed on "Days of use: Mon–Fri",
-// that opens a row of weekday toggles (Monday first) and what they do. `onChange(days)` saves them
-// (a promise; the toggles wait for it); `set(days)` shows the saved ones. Days are JS weekdays,
-// 0 Sunday … 6 Saturday; at least one stays on.
+// When AI is used: a dropdown like the provider picker, closed on "Days of use: Mon–Fri", that
+// opens a row of weekday toggles (Monday first) and, under "Advanced", each day's hours.
+// `onChange(days, hours)` saves them (a promise); `set(days, hours)` shows the saved ones. Days are
+// JS weekdays, 0 Sunday … 6 Saturday, at least one on; hours, null for whole days, map each day on
+// to [from, to) minutes after midnight.
 const WEEK = [1, 2, 3, 4, 5, 6, 0]
 const dayName = (d, weekday) => new Date(2024, 0, 7 + d).toLocaleDateString(locale, { weekday }) // 2024-01-07: a Sunday
 // "lun–vie", "lun, mié, vie", "todos"
@@ -349,11 +355,28 @@ export function daysShort(days) {
   const run = order.every((d, i) => WEEK.indexOf(d) === first + i)
   return run && order.length >= 3 ? `${name(order[0])}–${name(order[order.length - 1])}` : order.map(name).join(', ')
 }
+// "08:30" <-> 510 minutes after midnight; the end of the day reads 23:59, the latest a time field takes
+const toHM = min => {
+  const m = Math.min(min, 24 * 60 - 1)
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+const fromHM = s => {
+  const m = /^(\d{2}):(\d{2})/.exec(s || '')
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+const DEFAULT_HOURS = [9 * 60, 18 * 60]
+
 export function daysPicker(onChange) {
   let days = [0, 1, 2, 3, 4, 5, 6]
+  let hours = null // { day: [from, to] } with "Advanced" on; null: whole days
   let busy = false
+  let again = false
   const value = el('span', { class: 'days-value' })
   const error = el('p', { class: 'days-error', role: 'status', hidden: true })
+  const fail = msg => {
+    error.textContent = msg
+    error.hidden = !msg
+  }
   const buttons = WEEK.map(d =>
     el('button', {
       type: 'button',
@@ -364,33 +387,99 @@ export function daysPicker(onChange) {
     }),
   )
   const row = el('div', { class: 'days-row', role: 'group', 'aria-label': t('days.label') }, buttons)
-  // while saving, clicks wait (aria-busy) rather than disabling the buttons: focus stays put
+  const advanced = el('input', { type: 'checkbox', onchange: () => setAdvanced(advanced.checked) })
+  const grid = el('div', { class: 'days-hours', role: 'group', 'aria-label': t('days.advanced') })
+
+  const summary = () => {
+    const d = daysShort(days)
+    if (!hours) return d
+    const [first] = days.map(x => hours[x])
+    const same = days.every(x => hours[x][0] === first[0] && hours[x][1] === first[1])
+    return `${d}, ${same ? `${toHM(first[0])}–${toHM(first[1])}` : t('days.custom')}`
+  }
+  // the hours of each day on, Monday first: rebuilt when the days or "Advanced" change
+  const paintGrid = () => {
+    grid.hidden = !hours
+    if (!hours) return grid.replaceChildren()
+    grid.replaceChildren(
+      ...WEEK.filter(d => days.includes(d)).flatMap(d => {
+        const field = i =>
+          el('input', {
+            type: 'time',
+            step: 300,
+            value: toHM(hours[d][i]),
+            'aria-label': `${dayName(d, 'long')}: ${t(i ? 'days.until' : 'days.from')}`,
+            onchange: e => setHour(d, i, e.target.value),
+          })
+        return [el('span', { class: 'days-day', title: dayName(d, 'long'), text: dayName(d, 'short').replace(/\.$/, '') }), field(0), el('span', { class: 'days-to', text: t('days.to') }), field(1)]
+      }),
+    )
+  }
   const paint = () => {
-    value.textContent = daysShort(days)
-    row.setAttribute('aria-busy', String(busy))
+    value.textContent = summary()
+    advanced.checked = !!hours
     buttons.forEach((b, i) => {
       const on = days.includes(WEEK[i])
       b.setAttribute('aria-pressed', String(on))
       b.disabled = on && days.length === 1
     })
   }
-  async function toggle(d) {
-    if (busy) return
-    const before = days
-    days = days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort()
+
+  // Saves what is shown; a change made while saving is saved right after. While saving, clicks
+  // wait (aria-busy) rather than disabling the controls, so focus stays put.
+  async function save() {
+    if (busy) return void (again = true)
     busy = true
-    error.hidden = true
-    paint()
+    row.setAttribute('aria-busy', 'true')
+    const before = { days, hours }
     try {
-      await onChange(days)
+      await onChange(days, hours)
+      fail(null)
     } catch (err) {
-      days = before
-      error.textContent = t('days.error', { msg: String(err?.message ?? err) })
-      error.hidden = false
+      if (!again) {
+        ;({ days, hours } = before)
+        paintGrid()
+      }
+      fail(t('days.error', { msg: String(err?.message ?? err) }))
     }
     busy = false
+    row.setAttribute('aria-busy', 'false')
     paint()
+    if (again) {
+      again = false
+      void save()
+    }
   }
+  function toggle(d) {
+    if (days.includes(d)) {
+      if (days.length === 1) return
+      days = days.filter(x => x !== d)
+      if (hours) hours = Object.fromEntries(Object.entries(hours).filter(([x]) => Number(x) !== d))
+    } else {
+      // a day added gets the hours of the first one on
+      if (hours) hours = { ...hours, [d]: [...(hours[days[0]] ?? DEFAULT_HOURS)] }
+      days = [...days, d].sort()
+    }
+    paint()
+    paintGrid()
+    void save()
+  }
+  function setAdvanced(on) {
+    hours = on ? Object.fromEntries(days.map(d => [d, [...DEFAULT_HOURS]])) : null
+    paint()
+    paintGrid()
+    void save()
+  }
+  function setHour(d, i, text) {
+    const min = fromHM(text)
+    const next = [...hours[d]]
+    if (min !== null) next[i] = min
+    if (min === null || next[0] >= next[1]) return fail(t('days.hoursError'))
+    hours = { ...hours, [d]: next }
+    paint()
+    void save()
+  }
+
   const root = el(
     'details',
     { class: 'days' },
@@ -399,6 +488,8 @@ export function daysPicker(onChange) {
       'div',
       { class: 'days-body' },
       row,
+      el('label', { class: 'days-adv' }, advanced, t('days.advanced')),
+      grid,
       el('p', { class: 'days-hint', text: t('days.hint') }),
       error,
     ),
@@ -410,12 +501,17 @@ export function daysPicker(onChange) {
     }
   })
   paint()
+  paintGrid()
   return {
     el: root,
-    set(next) {
-      if (busy || !Array.isArray(next) || !next.length) return
-      days = [...next].sort()
+    // what the server has; ignored while saving or while a time is being edited
+    set(nextDays, nextHours = null) {
+      if (busy || !Array.isArray(nextDays) || !nextDays.length || grid.contains(document.activeElement)) return
+      const changed = JSON.stringify([days, hours]) !== JSON.stringify([[...nextDays].sort(), nextHours])
+      days = [...nextDays].sort()
+      hours = nextHours
       paint()
+      if (changed) paintGrid()
     },
   }
 }

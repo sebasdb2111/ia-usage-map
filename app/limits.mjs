@@ -18,36 +18,61 @@ const RECENT_MS = { session: HOUR, weekly: 24 * HOUR }
 // traffic light, on the % forecast at the reset
 export const LIGHTS = { yellow: 85, orange: 100, red: 120, redNow: 95 }
 
-// Days of the week AI is used on, as JS weekdays (0 Sunday … 6 Saturday). Weekly forecasts
-// count only these; the others stay flat. Every day by default.
+// When AI is used: the days of the week, as JS weekdays (0 Sunday … 6 Saturday), and optionally
+// each one's hours, [from, to) in minutes after local midnight. Weekly forecasts count only that
+// time; the rest stays flat. Every hour of every day by default.
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+const FULL_DAY = [0, 24 * 60]
+export const EVERY_HOUR = { days: ALL_DAYS, hours: null }
 export function normalizeDays(days) {
   const set = [...new Set(Array.isArray(days) ? days : [])].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort()
   return set.length ? set : ALL_DAYS
 }
+const validHours = v => Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] <= 24 * 60 && v[0] < v[1]
+// `hours` of a day that is used and has none, or bad ones: the whole day. null when every used
+// day is whole.
+export function normalizeSchedule({ days, hours } = {}) {
+  const d = normalizeDays(days)
+  if (!hours || typeof hours !== 'object') return { days: d, hours: null }
+  const h = Object.fromEntries(d.map(day => [day, validHours(hours[day]) ? [hours[day][0], hours[day][1]] : FULL_DAY]))
+  return { days: d, hours: d.every(day => h[day][0] === 0 && h[day][1] === 24 * 60) ? null : h }
+}
+const everyHour = s => s.days.length === 7 && !s.hours
+// the average time counted in a day of use
+export const dayOfUseMs = s =>
+  s.hours ? (s.days.reduce((sum, d) => sum + s.hours[d][1] - s.hours[d][0], 0) / s.days.length) * MIN : 24 * HOUR
 
-// [a, b) cut at local midnights into [from, to, counts] pieces (DST-safe: midnights come from
-// the calendar, not from adding 24 h). `days` null: one piece, every hour counts.
-function spans(a, b, days) {
-  if (!days) return b > a ? [[a, b, true]] : []
+// [a, b) cut at local midnights and at each day's hours into [from, to, counts] pieces
+// (DST-safe: every boundary comes from the calendar, not from adding hours). `schedule` null:
+// one piece, every hour counts.
+function spans(a, b, schedule) {
+  if (!schedule) return b > a ? [[a, b, true]] : []
   const out = []
+  const piece = (from, to, on) => {
+    from = Math.max(a, from)
+    to = Math.min(b, to)
+    if (to <= from) return
+    const last = out[out.length - 1]
+    if (last && last[2] === on && last[1] === from) last[1] = to
+    else out.push([from, to, on])
+  }
   const d0 = new Date(a)
   for (let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate()); d.getTime() < b; ) {
     const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
-    const from = Math.max(a, d.getTime())
-    const to = Math.min(b, next.getTime())
-    const on = days.includes(d.getDay())
-    const last = out[out.length - 1]
-    if (last && last[2] === on) last[1] = to
-    else if (to > from) out.push([from, to, on])
+    const used = schedule.days.includes(d.getDay())
+    const [h0, h1] = used ? (schedule.hours?.[d.getDay()] ?? FULL_DAY) : [0, 0]
+    const at = min => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, min).getTime()
+    piece(d.getTime(), at(h0), false)
+    piece(at(h0), at(h1), used)
+    piece(at(h1), next.getTime(), false)
     d = next
   }
   return out
 }
 // the instant `ms` of counted time before `t` (looks back two weeks at most)
-function rewind(t, ms, days) {
-  if (!days) return t - ms
-  const back = spans(t - 14 * 24 * HOUR, t, days)
+function rewind(t, ms, schedule) {
+  if (!schedule) return t - ms
+  const back = spans(t - 14 * 24 * HOUR, t, schedule)
   for (let i = back.length - 1; i >= 0; i--) {
     const [from, to, on] = back[i]
     if (!on) continue
@@ -130,9 +155,10 @@ function parseOrcaReadings(raw) {
 
 
 // Pace and forecast of one limit from its samples. `at` is when the current %
-// was measured; the forecast starts from that point. `activeDays`: the days a weekly
-// limit counts (its pace is per counted hour); the 5-hour window counts every hour.
-export function project(l, samples, at, now, activeDays = ALL_DAYS) {
+// was measured; the forecast starts from that point. `schedule`: the time a weekly limit counts
+// (its pace is per counted hour, its recent pace over the last day of use); the 5-hour window
+// counts every hour.
+export function project(l, samples, at, now, schedule = EVERY_HOUR) {
   const L = l.window_ms || WINDOW_MS[l.group]
   const u = l.percent
   if (!l.resets_at) return { status: u >= 100 ? 'blocked' : 'idle' }
@@ -141,8 +167,10 @@ export function project(l, samples, at, now, activeDays = ALL_DAYS) {
   if (now >= R) return { status: 'reset' }
   const S = R - L
   const t = Math.max(at, S)
-  const days = l.group === 'weekly' && activeDays.length < 7 ? activeDays : null
-  const cut = spans(S, R, days)
+  const weekly = l.group === 'weekly'
+  const sched = weekly && !everyHour(schedule) ? schedule : null
+  const dayMs = dayOfUseMs(sched ?? EVERY_HOUR)
+  const cut = spans(S, R, sched)
   const counted = (a, b) => cut.reduce((sum, [from, to, on]) => sum + (on ? Math.max(0, Math.min(b, to) - Math.max(a, from)) : 0), 0)
   const elapsed = counted(S, t)
   const remaining = counted(t, R)
@@ -166,9 +194,9 @@ export function project(l, samples, at, now, activeDays = ALL_DAYS) {
     }
     return 0
   }
-  const X = l.window_ms ? (l.window_ms <= 24 * HOUR ? HOUR : 24 * HOUR) : RECENT_MS[l.group]
+  const X = l.window_ms ? (l.window_ms <= 24 * HOUR ? HOUR : dayMs) : weekly ? dayMs : RECENT_MS[l.group]
   const rateAvg = u / Math.max(elapsed, X)
-  const rateRecent = Math.max(0, (u - valueAt(rewind(t, X, days))) / X)
+  const rateRecent = Math.max(0, (u - valueAt(rewind(t, X, sched))) / X)
   // the higher of the two: better to err on the cautious side
   const rate = Math.max(rateAvg, rateRecent)
   const projected = u + rate * remaining
@@ -202,6 +230,8 @@ export function project(l, samples, at, now, activeDays = ALL_DAYS) {
     rate_per_h: rate * HOUR,
     rate_basis: rateRecent > rateAvg ? 'recent' : 'avg',
     recent_ms: X,
+    // the weekly pace reads per day of use: this long
+    day_ms: weekly ? dayMs : undefined,
     projected,
     cap_at: capAt,
     budget_per_h: remaining > 0 ? (Math.max(0, 100 - u) / remaining) * HOUR : null,
@@ -220,8 +250,8 @@ function rankOf(l) {
 }
 
 // orcaReadings: path of Orca's usage readings file, polled for changes.
-// activeDays: a getter of the days weekly limits count (normalizeDays).
-export function createLimits({ file, onChange = () => {}, orcaReadings = null, activeDays = () => ALL_DAYS }) {
+// schedule: a getter of the time weekly limits count (normalizeSchedule).
+export function createLimits({ file, onChange = () => {}, orcaReadings = null, schedule = () => EVERY_HOUR }) {
   let samples = []
   let current = null // {limits: [{key, group, percent, resets_at, at}]}
   let error = null
@@ -336,7 +366,7 @@ export function createLimits({ file, onChange = () => {}, orcaReadings = null, a
     const limits = current?.limits || []
     const newest = limits.reduce((m, l) => Math.max(m, l.at || 0), 0) || null
     const stale = !newest || now - newest > STALE_MS
-    const days = activeDays()
+    const sched = schedule()
     // a problem only matters when there are no recent readings
     const shownError = error && (stale || !limits.length) ? error : null
     return {
@@ -345,9 +375,10 @@ export function createLimits({ file, onChange = () => {}, orcaReadings = null, a
       error: shownError,
       error_text: shownError ? ERRORS[shownError] : null,
       lights: LIGHTS,
-      active_days: days,
+      active_days: sched.days,
+      active_hours: sched.hours,
       providers: [...new Set(limits.map(l => l.provider || 'claude'))],
-      limits: limits.map(l => ({ ...l, provider: l.provider || 'claude', label: labelOf(l), ...project(l, samples, l.at, now, days) })),
+      limits: limits.map(l => ({ ...l, provider: l.provider || 'claude', label: labelOf(l), ...project(l, samples, l.at, now, sched) })),
     }
   }
 

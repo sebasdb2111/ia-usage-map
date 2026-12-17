@@ -50,7 +50,8 @@ export function fmtWhen(ts: number, now: number): string {
   if (diff === 1) return `tomorrow at ${hm}`
   return `on ${d.toLocaleDateString('en-GB', { weekday: 'long' })} at ${hm}`
 }
-const fmtRate = (perH: number, weekly: boolean) => (weekly ? `${nf1.format(perH * 24)}% per day` : `${nf1.format(perH)}% per hour`)
+// weekly paces read per day of use (`day_ms`, 24 h unless hours are set)
+const fmtRate = (perH: number, weekly: boolean, dayMs = 86400000) => (weekly ? `${nf1.format((perH * dayMs) / 3600000)}% per day` : `${nf1.format(perH)}% per hour`)
 
 /** One limit as the map server's /api/limits returns it. */
 export type ServerLimit = {
@@ -68,8 +69,10 @@ export type ServerLimit = {
   rate_per_h?: number
   rate_basis?: 'recent' | 'avg'
   budget_per_h?: number | null
-  /** spans of the window on days AI isn't used: the weekly pace skips them */
+  /** spans of the window when AI isn't used: the weekly pace skips them */
   off?: Array<[number, number]>
+  /** a day of use, for weekly limits */
+  day_ms?: number
 }
 
 export function limitView(l: ServerLimit, now: number): LimitView {
@@ -80,9 +83,9 @@ export function limitView(l: ServerLimit, now: number): LimitView {
   else if (l.projected !== undefined && l.rate_per_h !== undefined && l.resets_at) {
     const basis =
       l.rate_basis === 'recent'
-        ? weekly ? (l.off?.length ? 'your pace over your last 24 h of use' : 'your last 24 h pace') : "your last hour's pace"
+        ? weekly ? (l.off?.length ? 'your pace over your last day of use' : 'your last 24 h pace') : "your last hour's pace"
         : weekly ? "this week's average pace" : "this window's average pace"
-    const rate = `${basis} (${fmtRate(l.rate_per_h, weekly)})`
+    const rate = `${basis} (${fmtRate(l.rate_per_h, weekly, l.day_ms)})`
     projection = l.cap_at
       ? `At ${rate} you would hit the limit ${fmtWhen(l.cap_at, now)}, ${fmtDur(l.resets_at - l.cap_at)} before the reset.`
       : `At ${rate} you would end around ${pct0(l.projected)} when it resets.`
@@ -90,7 +93,7 @@ export function limitView(l: ServerLimit, now: number): LimitView {
   const budget =
     l.budget_per_h === undefined || l.budget_per_h === null || l.status === 'blocked'
       ? null
-      : `To stay within the limit: at most ${fmtRate(l.budget_per_h, weekly)} on average until the reset.`
+      : `To stay within the limit: at most ${fmtRate(l.budget_per_h, weekly, l.day_ms)} on average until the reset.`
   const model = l.model ?? (l.key.startsWith('weekly_scoped:') ? l.key.split(':').slice(1).join(' ') : null)
   const hours = l.window_ms ? Math.round(l.window_ms / 3600000) : 5
   return {
@@ -322,11 +325,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   view = { ...view, url: pageUrl() }
   orca.panels.handle('limits.get', async () => (view.state === 'ok' ? view : await refresh(orca)))
   orca.panels.handle('limits.refresh', async () => refresh(orca))
-  orca.panels.handle('limits.setDays', async ({ days }) => {
+  orca.panels.handle('limits.setDays', async ({ days, hours }) => {
     const res = await fetch(base() + '/api/active-days', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' },
-      body: JSON.stringify({ days }),
+      body: JSON.stringify({ days, hours: hours ?? null }),
       signal: AbortSignal.timeout(3000),
     })
     if (!res.ok) throw Object.assign(new Error(`The map server refused the days (HTTP ${res.status}).`), { code: 'invalid_params' })

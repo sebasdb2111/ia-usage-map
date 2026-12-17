@@ -22,7 +22,8 @@ day before it resets.
   - the most you can spend per hour or per day to stay within it.
 
   **Days of use** sets the days you use AI (every day by default; Monday to Friday if you don't
-  work weekends): weekly forecasts count only those days, and the charts leave the others out.
+  work weekends) and, under **Advanced**, each day's hours (Monday 08:00 to 17:00, Friday 07:30 to
+  14:00...): weekly forecasts count only that time, and the charts leave the rest out.
 
   It follows Orca's theme and language (English or Spanish). A provider filter appears when there
   is more than one provider, with each provider's token usage in the last 24 hours and 7 days.
@@ -46,9 +47,10 @@ Each limit is forecast to its reset at your current pace. The pace is the higher
 the window started and your recent pace (the last hour for a 5-hour window, the last 24 hours for a
 week), so a burst of intensive work shows up straight away.
 
-Weekly limits count only your **days of use**: with Monday to Friday, a week has five days of use, the
-pace is per day of use, and the forecast skips the weekend, so a limit you would hit on Saturday at
-your pace is forecast for Monday. The 5-hour window counts every hour.
+Weekly limits count only your **days of use**, and their hours if you set them: with Monday to Friday,
+a week has five days of use, the pace is per day of use, and the forecast skips the weekend, so a
+limit you would hit on Saturday at your pace is forecast for Monday. With hours, nights are skipped
+the same way, and a day of use lasts your average hours. The 5-hour window counts every hour.
 
 | Light | Forecast at the reset | Meaning |
 | :--- | :--- | :--- |

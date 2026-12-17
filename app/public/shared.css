@@ -54,6 +54,7 @@
 .days summary::-webkit-details-marker { display: none; }
 .days summary:focus-visible { outline: 2px solid var(--orca-ring, #257de0); outline-offset: 1px; }
 .days:hover { border-color: var(--text-secondary); }
+.days-label { white-space: nowrap; }
 .days-value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .days-chevron { flex: none; width: 10px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
 .days[open] .days-chevron { transform: rotate(180deg); }
@@ -64,5 +65,13 @@
 .days-row button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
 .days-row button:disabled { opacity: 1; cursor: default; }
 .days-row[aria-busy="true"] button { cursor: progress; }
+.days-adv { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; width: fit-content; }
+.days-adv input { margin: 0; accent-color: var(--text-primary); }
+/* each day's hours: day, from, "to", until */
+.days-hours { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px 8px; font-size: 12px; }
+.days-day { color: var(--text-primary); font-weight: 600; text-transform: capitalize; }
+.days-to { color: var(--text-secondary); }
+.days-hours input { width: 100%; min-width: 0; padding: 3px 6px; font: inherit; font-variant-numeric: tabular-nums; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; color-scheme: inherit; }
+.days-hours input:focus-visible { outline: 2px solid var(--orca-ring, #257de0); outline-offset: 1px; }
 .days-hint { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--text-secondary); }
 .days-error { margin: 0; font-size: 12px; color: var(--critical); }

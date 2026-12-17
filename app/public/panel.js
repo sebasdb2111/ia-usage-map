@@ -31,9 +31,9 @@ const legendOffItem = el('span', { hidden: true }, legendOff(), t('legend.off'))
 $('#legend').append(legendOffItem)
 
 // The days AI is used on, saved by the map server: weekly forecasts count only these
-const days = daysPicker(async next => {
-  if (orca) return show(await orca.plugin.request('limits.setDays', { days: next }))
-  const res = await fetch('/api/active-days', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' }, body: JSON.stringify({ days: next }) })
+const days = daysPicker(async (next, hours) => {
+  if (orca) return show(await orca.plugin.request('limits.setDays', { days: next, hours }))
+  const res = await fetch('/api/active-days', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' }, body: JSON.stringify({ days: next, hours }) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   await load()
 })
@@ -71,7 +71,7 @@ function render(force = false) {
   age.title = (d?.stale ? t('panel.liveStale') + ' ' : '') + t('panel.liveHint')
   if (d?.fetched_at) $('#age-text').textContent = rel(d.fetched_at)
   const minute = Math.floor(Date.now() / 60000)
-  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.active_days, d?.usage?.by_provider, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
+  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.active_days, d?.active_hours, d?.usage?.by_provider, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
   if (!force && sig === painted) return
   painted = sig
 
@@ -105,7 +105,7 @@ function render(force = false) {
   legendOffItem.hidden = !limits.some(l => l.off?.length)
   // an older map server doesn't know the days
   days.el.hidden = !Array.isArray(d?.active_days)
-  days.set(d?.active_days)
+  days.set(d?.active_days, d?.active_hours ?? null)
   renderUsage(d)
 }
 

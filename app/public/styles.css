@@ -232,4 +232,6 @@ dialog input[type="number"] { width: 90px; margin: 0 4px; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
-#limits-card .card-h .days { align-self: flex-start; width: 260px; }
+/* on the map the days open as a floating dropdown, over the cards */
+#limits-card .card-h .days { position: relative; align-self: flex-start; width: 300px; }
+#limits-card .card-h .days-body { position: absolute; z-index: 20; top: calc(100% + 4px); left: -1px; right: -1px; padding-top: 10px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--orca-radius, 8px); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }

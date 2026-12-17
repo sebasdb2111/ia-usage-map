@@ -295,7 +295,7 @@ function changed(section, inputs) {
 }
 const minute = () => Math.floor(Date.now() / 60000)
 const limitsSig = () =>
-  limitsData && [minute(), ui.provider, limitsData.stale, limitsData.error, limitsData.error_text, limitsData.active_days, limitsData.limits.map(l => [l.key, l.percent, l.resets_at, l.status, l.at])]
+  limitsData && [minute(), ui.provider, limitsData.stale, limitsData.error, limitsData.error_text, limitsData.active_days, limitsData.active_hours, limitsData.limits.map(l => [l.key, l.percent, l.resets_at, l.status, l.at])]
 
 function renderAll(live = false) {
   const section = (name, inputs, fn) => {
@@ -471,12 +471,16 @@ const providersKnown = () => [...new Set([...usageProvidersOf(), ...(limitsData?
 // a provider with limits but no usage history this server can read: only its limits are shown
 const usageHidden = () => ui.provider !== '' && !usageProvidersOf().includes(ui.provider)
 // The days AI is used on, saved by this server: weekly forecasts count only these
-const daysBox = daysPicker(async days => {
-  await api('/api/active-days', { method: 'PUT', body: { days } })
+const daysBox = daysPicker(async (days, hours) => {
+  await api('/api/active-days', { method: 'PUT', body: { days, hours } })
   limitsData = await api('/api/limits')
   renderLimits()
 })
 $('#days-slot').replaceWith(daysBox.el)
+// a floating dropdown here: a click elsewhere closes it
+document.addEventListener('click', e => {
+  if (daysBox.el.open && !daysBox.el.contains(e.target)) daysBox.el.open = false
+})
 
 function renderLimits() {
   const L = limitsData
@@ -484,7 +488,7 @@ function renderLimits() {
   const sub = $('#limits-sub')
   if (!L) return
   daysBox.el.hidden = !Array.isArray(L.active_days) || !L.limits.length
-  daysBox.set(L.active_days)
+  daysBox.set(L.active_days, L.active_hours ?? null)
   const parts = []
   const err = limitsError(L)
   if (L.fetched_at) parts.push(t('limits.fetched', { when: rel(L.fetched_at) }))
