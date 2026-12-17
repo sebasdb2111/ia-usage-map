@@ -24,6 +24,9 @@ import path from 'path'
 import http from 'http'
 import { fileURLToPath } from 'url'
 import { ALL_DAYS, createLimits, normalizeDays } from './limits.mjs'
+import { createTranscriptCache } from './transcript-cache.mjs'
+import { createExtractPool } from './transcript-pool.mjs'
+import { extractLine, preview } from './transcript-lines.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const argv = process.argv.slice(2)
@@ -75,6 +78,11 @@ function orcaReadingsPath() {
   return path.join(base, 'orca-usage-readings.json')
 }
 const STATE_FILE = path.join(DATA_DIR, 'state.json')
+// What was already read from each transcript (transcript-cache.mjs). A new version of the plugin
+// starts it afresh, as its records may differ.
+const CACHE = createTranscriptCache({ dir: path.join(DATA_DIR, 'cache', 'claude'), version: `1:${APP_VERSION}` })
+// a transcript unchanged this long is quiet: what was read from it goes to the cache
+const QUIET_MS = 5 * 60 * 1000
 const LIMITS_FILE = process.env.LIMITS_FILE || path.join(DATA_DIR, 'limits.json')
 const POLL_MS = 2000
 const IDLE_GAP_MS = 5 * 60 * 1000
@@ -188,6 +196,10 @@ function newFileState(p, st) {
     ts: [],
     skill: null,
     prompt: null,
+    // records read since `cacheOffset`, the part of the file its cache entry holds; null once
+    // they can't be added to it (then the next start reads the file again)
+    pending: [],
+    cacheOffset: 0,
   }
 }
 
@@ -203,6 +215,8 @@ function readNew(f, deadline = Infinity) {
       // file rewritten: read it again from the start (deduplication prevents double counting)
       f.offset = 0
       f.partial = null
+      f.pending = []
+      f.cacheOffset = 0
     }
     while (f.offset < st.size) {
       if (Date.now() >= deadline) return false
@@ -223,7 +237,12 @@ function readNew(f, deadline = Infinity) {
       }
       if (last < data.length - 1) f.partial = Buffer.from(data.subarray(last + 1))
       const text = data.subarray(0, last).toString('utf8')
-      for (const line of text.split('\n')) if (line) processLine(f, line)
+      for (const line of text.split('\n')) {
+        const r = line && extractLine(line, f.info.kind)
+        if (!r) continue
+        f.pending?.push(r)
+        applyRecord(f, r)
+      }
     }
     f.size = st.size
     f.mtime = st.mtimeMs
@@ -235,48 +254,54 @@ function readNew(f, deadline = Infinity) {
   return true
 }
 
-function processLine(f, line) {
-  let e
-  try {
-    e = JSON.parse(line)
-  } catch {
-    return
+// Applies one transcript line, as extractLine() reduced it, to the store. Order matters
+// (deduplication, the skill and the prompt a line belongs to), so a file's records are applied
+// in the order of its lines, whether they come from the file or from the cache.
+function applyRecord(f, r) {
+  if (r.u) {
+    if (S.seenUuids.has(r.u)) return
+    S.seenUuids.add(r.u)
   }
-  if (e.uuid) {
-    if (S.seenUuids.has(e.uuid)) return
-    S.seenUuids.add(e.uuid)
-  }
-  const ts = e.timestamp ? Date.parse(e.timestamp) : NaN
+  const ts = r.t ?? NaN
   if (!isNaN(ts)) {
     if (ts < S.cutoff) return
     f.ts.push(ts)
     const s = sessionOf(f)
-    if (!s.cwd && f.info.kind === 'main' && typeof e.cwd === 'string') s.cwd = e.cwd
+    if (!s.cwd && r.c !== undefined) s.cwd = r.c
     if (s.first === null || ts < s.first) s.first = ts
     if (s.last === null || ts > s.last) s.last = ts
   }
   const info = f.info
-  if (e.type === 'user') {
-    const tur = e.toolUseResult
-    if (tur && typeof tur === 'object' && tur.agentId) {
-      const c0 = Array.isArray(e.message?.content) ? e.message.content[0] : null
-      if (c0 && c0.tool_use_id) S.agentToolUse.set(String(tur.agentId), c0.tool_use_id)
+  if (r.y === 'u') {
+    if (r.ag) S.agentToolUse.set(r.ag, r.tu)
+    if (r.s) return
+    if (r.x) {
+      if (r.sl) {
+        S.skillEvents.push({ ts, project: info.project, session: info.session, name: r.sl })
+        f.skill = r.sl
+      } else f.skill = null
+      if (r.ir) return
     }
-    handleUser(f, e, ts)
+    if (r.sc || isNaN(ts)) return
+    const pk = r.u || `${info.session}:${r.k}`
+    if (!S.prompts.has(pk)) {
+      S.prompts.set(pk, { pk, ts, project: info.project, session: info.session, text: r.pv })
+      let list = S.sessionPrompts.get(info.session)
+      if (!list) S.sessionPrompts.set(info.session, (list = []))
+      list.push(pk)
+    }
+    f.prompt = pk
     return
   }
-  if (e.type !== 'assistant') return
-  const msg = e.message || {}
-  if (Array.isArray(msg.content)) {
-    for (const c of msg.content) {
-      if (!c || c.type !== 'tool_use') continue
-      if (c.name === 'Skill' && c.input && c.input.skill) {
-        const name = String(c.input.skill)
-        S.skillEvents.push({ ts, project: info.project, session: info.session, name })
-        f.skill = name
+  if (r.y !== 'a') return
+  if (r.tl) {
+    for (const c of r.tl) {
+      if (c.sk) {
+        S.skillEvents.push({ ts, project: info.project, session: info.session, name: c.sk })
+        f.skill = c.sk
       }
-      if (c.name === 'Agent' || c.name === 'Task') {
-        if (c.input && c.input.subagent_type) S.toolUseType.set(c.id, String(c.input.subagent_type))
+      if (c.ag) {
+        if (c.st) S.toolUseType.set(c.id, c.st)
         if (info.kind === 'main') {
           if (f.prompt) S.toolUseOwner.set(c.id, { prompt: f.prompt })
         } else {
@@ -285,18 +310,9 @@ function processLine(f, line) {
       }
     }
   }
-  const u = msg.usage
-  if (!u || isNaN(ts)) return
-  const key =
-    e.requestId ||
-    (msg.id && msg.id.startsWith('msg_0') && msg.id.length > 10 ? msg.id : null) ||
-    `${f.path}:${e.uuid || ''}`
-  const usage = {
-    i: u.input_tokens || 0,
-    cc: u.cache_creation_input_tokens || 0,
-    cr: u.cache_read_input_tokens || 0,
-    o: u.output_tokens || 0,
-  }
+  if (!r.us || isNaN(ts)) return
+  const key = r.rq || `${f.path}:${r.u || ''}`
+  const usage = { i: r.us[0], cc: r.us[1], cr: r.us[2], o: r.us[3] }
   const prev = S.calls.get(key)
   if (prev) {
     if (usage.o >= prev.o) Object.assign(prev, usage)
@@ -309,59 +325,20 @@ function processLine(f, line) {
     agentId: info.agentId,
     skill: f.skill,
     prompt: info.kind === 'main' ? f.prompt : null,
-    model: typeof msg.model === 'string' ? msg.model : 'unknown',
+    model: r.m,
     ...usage,
   })
 }
 
-function handleUser(f, e, ts) {
-  if (e.isMeta || e.isCompactSummary) return
-  const content = e.message && e.message.content
-  let text = null
-  if (typeof content === 'string') text = content
-  else if (Array.isArray(content)) {
-    const first = content[0]
-    if (first && first.type === 'tool_result') return
-    if (first && first.type === 'text') text = first.text || ''
-  }
-  let slash = null
-  if (text) {
-    if (
-      text.startsWith('<task-notification') ||
-      text.startsWith('<scheduled-wakeup') ||
-      text.startsWith('<background-task')
-    )
-      return
-    const m = /<command-(?:name|message)>\/?([^<]+)<\/command-/.exec(text)
-    if (m) {
-      slash = m[1].trim()
-      S.skillEvents.push({ ts, project: f.info.project, session: f.info.session, name: slash })
-      f.skill = slash
-    } else f.skill = null
-    if (text.startsWith('[Request interrupted')) return
-  }
-  if (f.info.kind !== 'main' || e.isSidechain || isNaN(ts)) return
-  const pk = e.uuid || `${f.info.session}:${e.timestamp}`
-  if (!S.prompts.has(pk)) {
-    S.prompts.set(pk, {
-      pk,
-      ts,
-      project: f.info.project,
-      session: f.info.session,
-      text: preview(text, slash),
-    })
-    let list = S.sessionPrompts.get(f.info.session)
-    if (!list) S.sessionPrompts.set(f.info.session, (list = []))
-    list.push(pk)
-  }
-  f.prompt = pk
-}
-
-function preview(text, slash) {
-  if (slash) return '/' + slash
-  if (!text) return '(no text)'
-  const t = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-  return t.length > 240 ? t.slice(0, 237) + '…' : t
+// What was read from a quiet transcript goes to its cache entry; if that entry can't take it,
+// the file stops collecting records and the next start reads it again.
+function persist(f) {
+  if (!f.pending?.length) return
+  const end = f.offset - (f.partial ? f.partial.length : 0)
+  if (CACHE.save(f.path, end, f.pending, f.cacheOffset)) {
+    f.cacheOffset = end
+    f.pending = []
+  } else f.pending = null
 }
 
 function sessionOf(f) {
@@ -602,6 +579,7 @@ function presetSlots(order) {
 async function initialLoad() {
   const gen = ++loadGeneration
   resetStore()
+  CACHE.begin()
   bump()
   const cands = listCandidates().filter(c => c.st.mtimeMs >= S.cutoff)
   const order = cands
@@ -627,24 +605,56 @@ async function initialLoad() {
     return gen === loadGeneration
   }
   let bytesDone = 0
-  for (const c of order) {
-    if (gen !== loadGeneration) return
-    const f = newFileState(c.p, c.st)
-    S.files.set(c.p, f)
-    if (f.info.hint) S.agentHint.set(f.info.agentId, f.info.hint)
-    readMeta(f)
-    // a large file is read over several slices
-    while (!readNew(f, deadline)) {
-      S.progress.bytes = bytesDone + f.offset
-      if (!(await pause())) return
+  // Each file: what its cache entry holds, then what was added since, parsed by the pool's
+  // threads a few files ahead of the one being applied; applied in the order of the files.
+  const pool = createExtractPool()
+  const ahead = []
+  const prepare = c => {
+    const cached = CACHE.load(c.p, c.st)
+    const offset = cached ? cached.offset : 0
+    return { cached, job: pool && offset < c.st.size ? pool.extract(c.p, offset, classify(c.p).kind) : null }
+  }
+  try {
+    for (let i = 0; i < order.length; i++) {
+      if (gen !== loadGeneration) return
+      for (let j = i; j < Math.min(order.length, i + (pool ? pool.size * 3 : 1)); j++) ahead[j] ??= prepare(order[j])
+      const { cached, job } = ahead[i]
+      ahead[i] = null
+      const c = order[i]
+      const f = newFileState(c.p, c.st)
+      S.files.set(c.p, f)
+      if (f.info.hint) S.agentHint.set(f.info.agentId, f.info.hint)
+      readMeta(f)
+      if (cached) {
+        for (const r of cached.recs) applyRecord(f, r)
+        f.offset = f.cacheOffset = cached.offset
+      }
+      if (job) {
+        const { recs, end } = await job
+        if (gen !== loadGeneration) return
+        for (const r of recs) applyRecord(f, r)
+        f.pending = recs
+        f.offset = end
+        deadline = Date.now() + SLICE_MS
+      }
+      // the rest (a line still being written, what was added meanwhile, or all of it without
+      // threads); a large file is read over several slices
+      while (!readNew(f, deadline)) {
+        S.progress.bytes = bytesDone + f.offset
+        if (!(await pause())) return
+      }
+      if (Date.now() - f.mtime >= QUIET_MS) persist(f)
+      bytesDone += c.st.size
+      S.progress.done++
+      S.progress.bytes = bytesDone
+      if (Date.now() >= deadline && !(await pause())) return
     }
-    bytesDone += c.st.size
-    S.progress.done++
-    S.progress.bytes = bytesDone
-    if (Date.now() >= deadline && !(await pause())) return
+  } finally {
+    pool?.close()
   }
   computeSlots()
   S.loading = false
+  CACHE.prune()
   bump()
 }
 let loadGeneration = 0
@@ -673,6 +683,8 @@ function poll() {
       if (!f && c.st.mtimeMs < S.cutoff) continue
       if (!f || c.st.size !== f.size || c.st.mtimeMs !== f.mtime) changed = readGemini(c) || changed
     }
+    const now = Date.now()
+    for (const f of S.files.values()) if (f.pending?.length && now - f.mtime >= QUIET_MS) persist(f)
   } finally {
     polling = false
   }

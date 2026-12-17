@@ -124,9 +124,9 @@ reaches the author or anyone else.
 | :--- | :--- |
 | **Reads** | Orca's usage readings (`orca-usage-readings.json` in Orca's config folder); Claude Code's sessions (`~/.claude/projects`); Gemini CLI's sessions (`~/.gemini/tmp/<project>/chats`). Only to count tokens and show them on this machine. |
 | **Never reads** | Credentials, tokens or keys of any provider, or any other file. |
-| **Writes** | Only its own folder, `~/.ia-usage-map/`: notes, marks, thresholds, days of use and limit samples. And its own Orca settings and storage. |
+| **Writes** | Only its own folder, `~/.ia-usage-map/`: notes, marks, thresholds, days of use and limit samples, and a cache of what it has read from Claude Code's sessions (`cache/`), so a restart reads only what is new. And its own Orca settings and storage. |
 | **Network** | None to the internet: no requests, no telemetry, and the page loads nothing from outside. The map server listens on `127.0.0.1` only, answers only requests for its own host names (no DNS rebinding) and accepts writes only from its own page. |
-| **Processes** | One: the map server (`app/server.mjs`), on the same Node.js that runs the worker, with only the environment variables it needs. It exits by itself when the worker stops. The worker also runs Orca's own CLI (`orca plugin open`) to show its panel when you click the status bar item, since Orca has no host call for that. |
+| **Processes** | One: the map server (`app/server.mjs`), on the same Node.js that runs the worker, with only the environment variables it needs. While it loads the history it reads sessions on a few threads of its own (`app/transcript-worker.mjs`). It exits by itself when the worker stops. The worker also runs Orca's own CLI (`orca plugin open`) to show its panel when you click the status bar item, since Orca has no host call for that. |
 | **Browser** | Opened only from the panel's button, with Orca's `shell.openExternal`, which asks first. |
 
 The code is plain JavaScript and TypeScript, with no build step and no runtime dependencies, so what
@@ -153,6 +153,9 @@ way: nothing in them comes from a real account.
 | `src/protocol.ts` | The panel ↔ worker contract |
 | `app/server.mjs` | Map server, with no dependencies |
 | `app/limits.mjs` | Orca readings, pace and forecast |
+| `app/transcript-lines.mjs` | A session line reduced to what the map counts |
+| `app/transcript-cache.mjs` | What was already read from each session, for a fast restart |
+| `app/transcript-pool.mjs`, `app/transcript-worker.mjs` | The threads that read sessions during the initial load |
 | `app/public/` | The map page; `i18n.js` holds the English and Spanish texts |
 | `app/public/limit-card.js` | A limit's card and chart, shared by the map page and the panel |
 | `app/public/panel.html` | The Usage panel (an Orca frame panel); open `/panel.html` on the map server to preview it |
