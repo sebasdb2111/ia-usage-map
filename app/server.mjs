@@ -1421,6 +1421,12 @@ if (PARENT_PID > 0)
       process.exit(0)
     }
   }, 5000).unref()
+// Another map server already answers on this port (two Orcas start one each): that one serves.
+server.on('error', err => {
+  if (err.code !== 'EADDRINUSE') throw err
+  console.log(`Port ${PORT} is already in use: leaving it to the map server there.`)
+  process.exit(0)
+})
 server.listen(PORT, HOST, () => {
   console.log(`IA Usage Map ${APP_VERSION} at http://${HOSTNAME}:${PORT}  (history: ${historyDays} day${historyDays === 1 ? '' : 's'})`)
   const t0 = Date.now()

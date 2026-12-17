@@ -228,6 +228,8 @@ function serverEnv(): Record<string, string> {
 
 async function refresh(orca: OrcaWorkerApi): Promise<LimitsView> {
   const now = Date.now()
+  // on every tick: another Orca may have started an older server since
+  await ensureServer(orca)
   try {
     type ServerView = { fetched_at: number | null; stale: boolean; error_text: string | null; providers?: string[]; limits: ServerLimit[] }
     const d = await getJson<ServerView>('/api/limits')
@@ -344,8 +346,6 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     void refresh(orca)
   })
   void pruneNotified(orca)
-  // an older server of this plugin still answering (another Orca started it) is asked to step aside
-  await ensureServer(orca)
   await refresh(orca)
   timer = setInterval(() => void refresh(orca), TICK_MS)
 }
