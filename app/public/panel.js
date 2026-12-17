@@ -2,7 +2,7 @@
 // talks to the plugin's worker through `window.orca`; opened from the map server (/panel.html) it
 // reads /api/limits itself, which is how it is previewed while developing.
 import { setLang, t } from './i18n.js'
-import { el, fmtTok, legendLine, limitCard, limitsError, providerName, rel } from './limit-card.js'
+import { daysPicker, el, fmtTok, legendLine, legendOff, limitCard, limitsError, providerName, rel } from './limit-card.js'
 
 const orca = globalThis.orca ?? null
 const $ = sel => document.querySelector(sel)
@@ -18,16 +18,26 @@ let painted = ''
 // Orca's language when it is Spanish, English otherwise
 const lang = setLang(String(orca?.locale ?? preview.get('lang') ?? navigator.language ?? 'en').toLowerCase().startsWith('es') ? 'es' : 'en')
 document.documentElement.lang = lang
-for (const [sel, key] of [['#title', 'limits.title'], ['#refresh', 'btn.refresh'], ['#open-map', 'panel.openMap'], ['#foot', 'panel.foot']])
+for (const [sel, key] of [['#title', 'limits.title'], ['#refresh', 'panel.refresh'], ['#open-map', 'panel.openMap'], ['#foot', 'panel.foot']])
   $(sel).textContent = t(key)
 $('#provider').setAttribute('aria-label', t('filter.provider'))
-$('#sub').title = t('panel.liveHint')
 // one legend for every card; the forecast's colour follows each card's status
 $('#legend').append(
   el('span', {}, legendLine('stroke:var(--text-primary)'), t('legend.actual')),
   el('span', {}, legendLine('stroke:var(--text-secondary)', '6 4'), t('legend.forecast')),
   el('span', {}, legendLine('stroke:var(--axis)', '1.5 3.5'), t('legend.even')),
 )
+const legendOffItem = el('span', { hidden: true }, legendOff(), t('legend.off'))
+$('#legend').append(legendOffItem)
+
+// The days AI is used on, saved by the map server: weekly forecasts count only these
+const days = daysPicker(async next => {
+  if (orca) return show(await orca.plugin.request('limits.setDays', { days: next }))
+  const res = await fetch('/api/active-days', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' }, body: JSON.stringify({ days: next }) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  await load()
+})
+$('#days').replaceWith(days.el)
 
 // Theme: Orca puts `light`/`dark` on <html>; the preview follows the system.
 const setDark = dark => document.documentElement.classList.toggle('dark', dark)
@@ -54,13 +64,14 @@ const tooltip = {
 
 function render(force = false) {
   const d = view?.raw ?? null
-  // the live line is kept current on every call; the cards only when their data changed
-  const sub = $('#sub')
-  sub.hidden = !d?.fetched_at
-  sub.classList.toggle('stale', !!d?.stale)
-  if (d?.fetched_at) $('#sub-text').textContent = t(d.stale ? 'panel.liveStale' : 'panel.live', { when: rel(d.fetched_at) })
+  // the age is kept current on every call; the cards only when their data changed
+  const age = $('#age')
+  age.hidden = !d?.fetched_at
+  age.classList.toggle('stale', !!d?.stale)
+  age.title = (d?.stale ? t('panel.liveStale') + ' ' : '') + t('panel.liveHint')
+  if (d?.fetched_at) $('#age-text').textContent = rel(d.fetched_at)
   const minute = Math.floor(Date.now() / 60000)
-  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.usage?.by_provider, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
+  const sig = JSON.stringify([provider, view?.state, d?.stale, d?.error, minute, d?.active_days, d?.usage?.by_provider, d?.limits?.map(l => [l.key, l.percent, l.resets_at, l.status, l.points?.length])])
   if (!force && sig === painted) return
   painted = sig
 
@@ -91,6 +102,10 @@ function render(force = false) {
         : []),
   )
   $('#legend').hidden = !limits.some(l => l.points)
+  legendOffItem.hidden = !limits.some(l => l.off?.length)
+  // an older map server doesn't know the days
+  days.el.hidden = !Array.isArray(d?.active_days)
+  days.set(d?.active_days)
   renderUsage(d)
 }
 
@@ -123,7 +138,12 @@ async function load(fresh = false) {
   }
 }
 
-$('#refresh').addEventListener('click', () => load(true))
+const refresh = $('#refresh')
+refresh.addEventListener('click', async () => {
+  refresh.disabled = true
+  await load(true)
+  refresh.disabled = false
+})
 $('#provider').addEventListener('change', e => {
   provider = e.target.value
   void (orca ? orca.storage.set(PROVIDER_KEY, provider) : localStorage.setItem(PROVIDER_KEY, provider))

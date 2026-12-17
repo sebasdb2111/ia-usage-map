@@ -52,6 +52,8 @@ declare module 'orca' {
     'limits.get': { output: LimitsView }
     /** Reads the limits again now and answers the new view. */
     'limits.refresh': { output: LimitsView }
+    /** Sets the weekdays AI is used on (0 Sunday … 6 Saturday) and answers the new view. */
+    'limits.setDays': { input: { days: number[] }; output: LimitsView }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel when the limits view changes. */

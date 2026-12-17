@@ -4,8 +4,8 @@
 // samples the pace is measured and the value at each window's reset forecast.
 // Nothing here reads a credential or talks to the network: the only file read
 // is Orca's readings, the only one written is this plugin's own history.
-import fs from 'fs'
-import path from 'path'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -17,6 +17,55 @@ const WINDOW_MS = { session: 5 * HOUR, weekly: 7 * 24 * HOUR }
 const RECENT_MS = { session: HOUR, weekly: 24 * HOUR }
 // traffic light, on the % forecast at the reset
 export const LIGHTS = { yellow: 85, orange: 100, red: 120, redNow: 95 }
+
+// Days of the week AI is used on, as JS weekdays (0 Sunday … 6 Saturday). Weekly forecasts
+// count only these; the others stay flat. Every day by default.
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+export function normalizeDays(days) {
+  const set = [...new Set(Array.isArray(days) ? days : [])].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort()
+  return set.length ? set : ALL_DAYS
+}
+
+// [a, b) cut at local midnights into [from, to, counts] pieces (DST-safe: midnights come from
+// the calendar, not from adding 24 h). `days` null: one piece, every hour counts.
+function spans(a, b, days) {
+  if (!days) return b > a ? [[a, b, true]] : []
+  const out = []
+  const d0 = new Date(a)
+  for (let d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate()); d.getTime() < b; ) {
+    const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+    const from = Math.max(a, d.getTime())
+    const to = Math.min(b, next.getTime())
+    const on = days.includes(d.getDay())
+    const last = out[out.length - 1]
+    if (last && last[2] === on) last[1] = to
+    else if (to > from) out.push([from, to, on])
+    d = next
+  }
+  return out
+}
+// the instant `ms` of counted time before `t` (looks back two weeks at most)
+function rewind(t, ms, days) {
+  if (!days) return t - ms
+  const back = spans(t - 14 * 24 * HOUR, t, days)
+  for (let i = back.length - 1; i >= 0; i--) {
+    const [from, to, on] = back[i]
+    if (!on) continue
+    if (to - from >= ms) return to - ms
+    ms -= to - from
+  }
+  return t - 14 * 24 * HOUR
+}
+// the instant `ms` of counted time after `t`, within the pieces `cut`
+function advance(t, ms, cut) {
+  for (const [from, to, on] of cut) {
+    if (!on || to <= t) continue
+    const a = Math.max(from, t)
+    if (a + ms <= to) return a + ms
+    ms -= to - a
+  }
+  return null
+}
 
 const ERRORS = {
   orca_missing: "Orca's usage readings were not found: open Orca's usage panel once so it starts recording them.",
@@ -81,8 +130,9 @@ function parseOrcaReadings(raw) {
 
 
 // Pace and forecast of one limit from its samples. `at` is when the current %
-// was measured; the forecast starts from that point.
-function project(l, samples, at, now) {
+// was measured; the forecast starts from that point. `activeDays`: the days a weekly
+// limit counts (its pace is per counted hour); the 5-hour window counts every hour.
+export function project(l, samples, at, now, activeDays = ALL_DAYS) {
   const L = l.window_ms || WINDOW_MS[l.group]
   const u = l.percent
   if (!l.resets_at) return { status: u >= 100 ? 'blocked' : 'idle' }
@@ -91,8 +141,12 @@ function project(l, samples, at, now) {
   if (now >= R) return { status: 'reset' }
   const S = R - L
   const t = Math.max(at, S)
-  const elapsed = t - S
-  const remaining = R - t
+  const days = l.group === 'weekly' && activeDays.length < 7 ? activeDays : null
+  const cut = spans(S, R, days)
+  const counted = (a, b) => cut.reduce((sum, [from, to, on]) => sum + (on ? Math.max(0, Math.min(b, to) - Math.max(a, from)) : 0), 0)
+  const elapsed = counted(S, t)
+  const remaining = counted(t, R)
+  const total = counted(S, R) || L
   // known points of this window: its start (0 %), the samples, and now
   // Usage never goes down within a window: a lower reading is a stale or
   // less precise one (sources round differently), so it is skipped.
@@ -114,11 +168,11 @@ function project(l, samples, at, now) {
   }
   const X = l.window_ms ? (l.window_ms <= 24 * HOUR ? HOUR : 24 * HOUR) : RECENT_MS[l.group]
   const rateAvg = u / Math.max(elapsed, X)
-  const rateRecent = Math.max(0, (u - valueAt(t - X)) / X)
+  const rateRecent = Math.max(0, (u - valueAt(rewind(t, X, days))) / X)
   // the higher of the two: better to err on the cautious side
   const rate = Math.max(rateAvg, rateRecent)
   const projected = u + rate * remaining
-  const capAt = rate > 0 && u < 100 && projected >= 100 ? t + (100 - u) / rate : null
+  const capAt = rate > 0 && u < 100 && projected >= 100 ? (advance(t, (100 - u) / rate, cut) ?? R) : null
   let status
   if (u >= 100) status = 'blocked'
   else if (u >= LIGHTS.redNow || projected >= LIGHTS.red) status = 'red'
@@ -128,19 +182,34 @@ function project(l, samples, at, now) {
   // at most ~240 points for the chart
   const step = Math.max(1, Math.ceil(pts.length / 240))
   const points = pts.filter((_, i) => i % step === 0 || i === pts.length - 1)
+  // the chart's even pace and forecast: both stay flat over the days that don't count
+  const even = [[S, 0]]
+  const forecast = [[t, u]]
+  let done = 0
+  let ahead = u
+  for (const [from, to, on] of cut) {
+    if (on) done += to - from
+    even.push([to, (done / total) * 100])
+    if (to <= t) continue
+    if (on) ahead += rate * (to - Math.max(from, t))
+    forecast.push([to, ahead])
+  }
   return {
     status,
     start: S,
     window_ms: L,
-    remaining_ms: remaining,
+    remaining_ms: R - t,
     rate_per_h: rate * HOUR,
     rate_basis: rateRecent > rateAvg ? 'recent' : 'avg',
     recent_ms: X,
     projected,
     cap_at: capAt,
     budget_per_h: remaining > 0 ? (Math.max(0, 100 - u) / remaining) * HOUR : null,
-    uniform: (elapsed / L) * 100,
+    uniform: (elapsed / total) * 100,
     points,
+    even,
+    forecast,
+    off: cut.filter(c => !c[2]).map(([from, to]) => [from, to]),
   }
 }
 
@@ -151,7 +220,8 @@ function rankOf(l) {
 }
 
 // orcaReadings: path of Orca's usage readings file, polled for changes.
-export function createLimits({ file, onChange = () => {}, orcaReadings = null }) {
+// activeDays: a getter of the days weekly limits count (normalizeDays).
+export function createLimits({ file, onChange = () => {}, orcaReadings = null, activeDays = () => ALL_DAYS }) {
   let samples = []
   let current = null // {limits: [{key, group, percent, resets_at, at}]}
   let error = null
@@ -266,6 +336,7 @@ export function createLimits({ file, onChange = () => {}, orcaReadings = null })
     const limits = current?.limits || []
     const newest = limits.reduce((m, l) => Math.max(m, l.at || 0), 0) || null
     const stale = !newest || now - newest > STALE_MS
+    const days = activeDays()
     // a problem only matters when there are no recent readings
     const shownError = error && (stale || !limits.length) ? error : null
     return {
@@ -274,8 +345,9 @@ export function createLimits({ file, onChange = () => {}, orcaReadings = null })
       error: shownError,
       error_text: shownError ? ERRORS[shownError] : null,
       lights: LIGHTS,
+      active_days: days,
       providers: [...new Set(limits.map(l => l.provider || 'claude'))],
-      limits: limits.map(l => ({ ...l, provider: l.provider || 'claude', label: labelOf(l), ...project(l, samples, l.at, now) })),
+      limits: limits.map(l => ({ ...l, provider: l.provider || 'claude', label: labelOf(l), ...project(l, samples, l.at, now, days) })),
     }
   }
 

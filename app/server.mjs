@@ -23,7 +23,7 @@ import os from 'os'
 import path from 'path'
 import http from 'http'
 import { fileURLToPath } from 'url'
-import { createLimits } from './limits.mjs'
+import { ALL_DAYS, createLimits, normalizeDays } from './limits.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const argv = process.argv.slice(2)
@@ -1180,7 +1180,7 @@ const LEGACY_MARKS = new Map([
   ['cerrar', 'close'],
   ['hecho', 'done'],
 ])
-let state = { notes: {}, thresholds: { ...DEFAULT_THRESHOLDS } }
+let state = { notes: {}, thresholds: { ...DEFAULT_THRESHOLDS }, activeDays: ALL_DAYS }
 
 function loadState() {
   let migrated = false
@@ -1189,6 +1189,7 @@ function loadState() {
     state = {
       notes: raw.notes && typeof raw.notes === 'object' ? raw.notes : {},
       thresholds: { ...DEFAULT_THRESHOLDS, ...(raw.thresholds || {}) },
+      activeDays: normalizeDays(raw.activeDays),
     }
     for (const note of Object.values(state.notes)) {
       if (note && typeof note === 'object' && LEGACY_MARKS.has(note.mark)) {
@@ -1343,6 +1344,17 @@ const server = http.createServer(async (req, res) => {
       bump()
       return send(res, 200, { ok: true, thresholds: next })
     }
+    // the days AI is used on: weekly forecasts count only these
+    if (req.method === 'PUT' && p === '/api/active-days') {
+      const b = await readBody(req)
+      const days = Array.isArray(b.days) ? b.days : null
+      if (!days?.length || days.some(d => !Number.isInteger(d) || d < 0 || d > 6))
+        return send(res, 400, { error: 'days must list at least one weekday, 0 (Sunday) to 6 (Saturday)' })
+      state.activeDays = normalizeDays(days)
+      saveState()
+      bump()
+      return send(res, 200, { ok: true, active_days: state.activeDays })
+    }
     if (req.method === 'GET' && p === '/api/health') return send(res, 200, { app: 'ia-usage-map', version: APP_VERSION, pid: process.pid })
     if (req.method === 'POST' && p === '/api/shutdown') {
       // the plugin asks an older server to step aside for its own version
@@ -1384,7 +1396,7 @@ setInterval(() => {
 
 loadState()
 resetStore()
-const limits = createLimits({ file: LIMITS_FILE, onChange: bump, orcaReadings: orcaReadingsPath() })
+const limits = createLimits({ file: LIMITS_FILE, onChange: bump, orcaReadings: orcaReadingsPath(), activeDays: () => state.activeDays })
 
 // Started by the plugin's worker: exit when that worker is gone, so no server is
 // left behind after a reload, a crash or Orca quitting.

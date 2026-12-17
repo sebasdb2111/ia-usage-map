@@ -13,7 +13,7 @@ import type { LimitStatus, LimitView, LimitsView } from './protocol'
 
 const SERVER = fileURLToPath(new URL('../app/server.mjs', import.meta.url))
 const MANIFEST = fileURLToPath(new URL('../orca-plugin.json', import.meta.url))
-const TICK_MS = 20_000 // the panel says "every 20 s": keep both in step
+const TICK_MS = 20_000 // the panel's hint says "every 20 seconds": keep both in step
 const STATUS_ID = 'limits'
 const PANEL_ID = 'limits'
 
@@ -68,6 +68,8 @@ export type ServerLimit = {
   rate_per_h?: number
   rate_basis?: 'recent' | 'avg'
   budget_per_h?: number | null
+  /** spans of the window on days AI isn't used: the weekly pace skips them */
+  off?: Array<[number, number]>
 }
 
 export function limitView(l: ServerLimit, now: number): LimitView {
@@ -78,7 +80,7 @@ export function limitView(l: ServerLimit, now: number): LimitView {
   else if (l.projected !== undefined && l.rate_per_h !== undefined && l.resets_at) {
     const basis =
       l.rate_basis === 'recent'
-        ? weekly ? 'your last 24 h pace' : "your last hour's pace"
+        ? weekly ? (l.off?.length ? 'your pace over your last 24 h of use' : 'your last 24 h pace') : "your last hour's pace"
         : weekly ? "this week's average pace" : "this window's average pace"
     const rate = `${basis} (${fmtRate(l.rate_per_h, weekly)})`
     projection = l.cap_at
@@ -318,6 +320,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   view = { ...view, url: pageUrl() }
   orca.panels.handle('limits.get', async () => (view.state === 'ok' ? view : await refresh(orca)))
   orca.panels.handle('limits.refresh', async () => refresh(orca))
+  orca.panels.handle('limits.setDays', async ({ days }) => {
+    const res = await fetch(base() + '/api/active-days', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Usage-Map': '1' },
+      body: JSON.stringify({ days }),
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!res.ok) throw Object.assign(new Error(`The map server refused the days (HTTP ${res.status}).`), { code: 'invalid_params' })
+    return refresh(orca)
+  })
   orca.commands.register('open', async () => openPanel())
   orca.commands.register('refresh', async () => {
     const v = await refresh(orca)
@@ -332,6 +344,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     void refresh(orca)
   })
   void pruneNotified(orca)
+  // an older server of this plugin still answering (another Orca started it) is asked to step aside
+  await ensureServer(orca)
   await refresh(orca)
   timer = setInterval(() => void refresh(orca), TICK_MS)
 }

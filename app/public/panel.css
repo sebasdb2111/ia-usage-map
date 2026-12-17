@@ -37,27 +37,32 @@ body {
   color: var(--text-primary);
   background: var(--orca-background, transparent);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.bar h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.bar { display: flex; align-items: center; gap: 8px; }
+.bar h2 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+/* age of Orca's newest reading; one line tall, so when the sidebar is too narrow the text wraps
+   out of sight whole (never "hace 1…") and only the dot stays */
+.age { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; justify-content: flex-end; column-gap: 5px; height: 18px; line-height: 18px; overflow: hidden; color: var(--text-secondary); font-size: 12px; white-space: nowrap; cursor: help; }
+.age .dot { width: 7px; height: 7px; margin-block: 5.5px; border-radius: 50%; background: var(--good); flex: none; }
+.age.stale .dot { background: var(--warning); }
+.bar button { flex: none; margin-left: auto; padding: 3px 10px; font-size: 12px; }
+/* the two pickers, days and provider, read as one group */
+.days { margin-bottom: -4px; }
 button, select {
   font: inherit; color: var(--text-primary); background: var(--surface-1);
   border: 1px solid var(--border); border-radius: var(--orca-radius, 8px); padding: 5px 10px; cursor: pointer;
 }
 button:hover { border-color: var(--text-secondary); }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--orca-ring, #257de0); outline-offset: 1px; }
-button.ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
-button.ghost:hover { color: var(--text-primary); border-color: var(--border); }
+button:disabled { opacity: 0.6; cursor: progress; }
 button.primary { width: 100%; padding: 8px 10px; font-weight: 600; }
 select { width: 100%; }
 .cards { display: grid; gap: 10px; }
 .cards .limit { background: var(--surface-1); }
 .note { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-secondary); }
 .note.error { border-color: var(--critical); color: var(--text-primary); }
-.sub { margin: -6px 0 0; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; cursor: help; }
-.sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; }
-.sub.stale .dot { background: var(--warning); }
 #legend { justify-content: center; }
 .usage { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .usage th { padding: 0 0 4px; text-align: right; font-weight: 500; color: var(--text-secondary); }

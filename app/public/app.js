@@ -3,7 +3,7 @@
 // Every UI string comes from i18n.js through t().
 
 import { LANGS, has, locale, setLang, t, tn } from './i18n.js'
-import { LIGHT, el, fmtTok, lightLabel, lightOf, limitCard, limitLabel, limitsError, providerName, projectionText, rel, svg } from './limit-card.js'
+import { LIGHT, daysPicker, el, fmtTok, lightLabel, lightOf, limitCard, limitLabel, limitsError, providerName, projectionText, rel, svg } from './limit-card.js'
 
 const $ = sel => document.querySelector(sel)
 const UI_KEY = 'claude-usage-map-ui'
@@ -295,7 +295,7 @@ function changed(section, inputs) {
 }
 const minute = () => Math.floor(Date.now() / 60000)
 const limitsSig = () =>
-  limitsData && [minute(), ui.provider, limitsData.stale, limitsData.error, limitsData.error_text, limitsData.limits.map(l => [l.key, l.percent, l.resets_at, l.status, l.at])]
+  limitsData && [minute(), ui.provider, limitsData.stale, limitsData.error, limitsData.error_text, limitsData.active_days, limitsData.limits.map(l => [l.key, l.percent, l.resets_at, l.status, l.at])]
 
 function renderAll(live = false) {
   const section = (name, inputs, fn) => {
@@ -470,11 +470,21 @@ const usageProvidersOf = () => meta?.providers || ['claude']
 const providersKnown = () => [...new Set([...usageProvidersOf(), ...(limitsData?.providers || [])])]
 // a provider with limits but no usage history this server can read: only its limits are shown
 const usageHidden = () => ui.provider !== '' && !usageProvidersOf().includes(ui.provider)
+// The days AI is used on, saved by this server: weekly forecasts count only these
+const daysBox = daysPicker(async days => {
+  await api('/api/active-days', { method: 'PUT', body: { days } })
+  limitsData = await api('/api/limits')
+  renderLimits()
+})
+$('#days-slot').replaceWith(daysBox.el)
+
 function renderLimits() {
   const L = limitsData
   const box = $('#limits')
   const sub = $('#limits-sub')
   if (!L) return
+  daysBox.el.hidden = !Array.isArray(L.active_days) || !L.limits.length
+  daysBox.set(L.active_days)
   const parts = []
   const err = limitsError(L)
   if (L.fetched_at) parts.push(t('limits.fetched', { when: rel(L.fetched_at) }))

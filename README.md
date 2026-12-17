@@ -21,6 +21,9 @@ day before it resets.
   - when it resets, and where you will be by then at your current pace;
   - the most you can spend per hour or per day to stay within it.
 
+  **Days of use** sets the days you use AI (every day by default; Monday to Friday if you don't
+  work weekends): weekly forecasts count only those days, and the charts leave the others out.
+
   It follows Orca's theme and language (English or Spanish). A provider filter appears when there
   is more than one provider, with each provider's token usage in the last 24 hours and 7 days.
 - **Notifications** when a limit turns orange (it will hit the limit before it resets) or red.
@@ -42,6 +45,10 @@ day before it resets.
 Each limit is forecast to its reset at your current pace. The pace is the higher of your average since
 the window started and your recent pace (the last hour for a 5-hour window, the last 24 hours for a
 week), so a burst of intensive work shows up straight away.
+
+Weekly limits count only your **days of use**: with Monday to Friday, a week has five days of use, the
+pace is per day of use, and the forecast skips the weekend, so a limit you would hit on Saturday at
+your pace is forecast for Monday. The 5-hour window counts every hour.
 
 | Light | Forecast at the reset | Meaning |
 | :--- | :--- | :--- |
@@ -117,7 +124,7 @@ reaches the author or anyone else.
 | :--- | :--- |
 | **Reads** | Orca's usage readings (`orca-usage-readings.json` in Orca's config folder); Claude Code's sessions (`~/.claude/projects`); Gemini CLI's sessions (`~/.gemini/tmp/<project>/chats`). Only to count tokens and show them on this machine. |
 | **Never reads** | Credentials, tokens or keys of any provider, or any other file. |
-| **Writes** | Only its own folder, `~/.ia-usage-map/`: notes, marks, thresholds and limit samples. And its own Orca settings and storage. |
+| **Writes** | Only its own folder, `~/.ia-usage-map/`: notes, marks, thresholds, days of use and limit samples. And its own Orca settings and storage. |
 | **Network** | None to the internet: no requests, no telemetry, and the page loads nothing from outside. The map server listens on `127.0.0.1` only, answers only requests for its own host names (no DNS rebinding) and accepts writes only from its own page. |
 | **Processes** | One: the map server (`app/server.mjs`), on the same Node.js that runs the worker, with only the environment variables it needs. It exits by itself when the worker stops. The worker also runs Orca's own CLI (`orca plugin open`) to show its panel when you click the status bar item, since Orca has no host call for that. |
 | **Browser** | Opened only from the panel's button, with Orca's `shell.openExternal`, which asks first. |

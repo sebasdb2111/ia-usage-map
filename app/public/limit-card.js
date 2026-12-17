@@ -148,7 +148,7 @@ const valueAtPoints = (pts, ts) => {
 export function projectionText(l) {
   const weekly = l.group === 'weekly'
   if (l.status === 'blocked') return t('proj.blocked', { when: fmtWhen(l.resets_at) })
-  const basis = t(`basis.${l.rate_basis === 'recent' ? 'recent' : 'avg'}.${weekly ? 'week' : 'window'}`)
+  const basis = t(`basis.${l.rate_basis === 'recent' ? 'recent' : 'avg'}.${weekly ? (l.off?.length && l.rate_basis === 'recent' ? 'weekDays' : 'week') : 'window'}`)
   const rate = fmtRate(l.rate_per_h, weekly)
   if (l.cap_at) return t('proj.cap', { basis, rate, when: fmtWhen(l.cap_at), dur: fmtDur(l.resets_at - l.cap_at) })
   return t('proj.end', { basis, rate, pct: pct0(l.projected) })
@@ -161,9 +161,23 @@ function limitChart(l, tip, W = 360, H = 124) {
   const R = l.resets_at
   const pts = l.points
   const [tNow, u] = pts[pts.length - 1]
-  const ratePerMs = l.rate_per_h / 3600000
+  // lines computed by the server (flat over the days that don't count); straight ones from an older server
+  const even = l.even ?? [[S, 0], [R, 100]]
+  const forecast = l.forecast ?? [[tNow, u], [R, u + (l.rate_per_h / 3600000) * (R - tNow)]]
+  // the days that don't count are left out: the axis runs over counted time only, so the even
+  // pace and the forecast come out straight; a break on the axis shows where days were left out
+  const off = (l.off ?? []).map(([a, b]) => [Math.max(a, S), Math.min(b, R)]).filter(([a, b]) => b > a)
+  const hiddenBefore = ts => off.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(ts, b) - a), 0)
+  const span = R - S - hiddenBefore(R) || R - S
+  const fracOf = ts => (Math.min(Math.max(ts, S), R) - S - hiddenBefore(ts)) / span
+  const instantAt = frac => {
+    let ts = S + Math.min(1, Math.max(0, frac)) * span
+    for (const [a, b] of off) if (a <= ts) ts += b - a
+    return Math.min(ts, R)
+  }
+  const breaks = off.filter(([a, b]) => a > S && b < R)
   const ymax = Math.min(150, Math.max(100, Math.ceil(Math.max(l.projected, u) / 25) * 25))
-  const x = ts => pad.l + ((ts - S) / (R - S)) * (W - pad.l - pad.r)
+  const x = ts => pad.l + fracOf(ts) * (W - pad.l - pad.r)
   const y = v => pad.t + (1 - Math.min(v, ymax) / ymax) * (H - pad.t - pad.b)
   const clipId = 'clip-' + l.key.replace(/[^\w-]/g, '_')
   const g = []
@@ -171,15 +185,24 @@ function limitChart(l, tip, W = 360, H = 124) {
     g.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), style: `stroke:${v === 100 ? 'var(--text-secondary)' : 'var(--grid)'}`, 'stroke-width': 1, 'stroke-dasharray': v === 100 ? '4 3' : null }))
     g.push(svg('text', { x: pad.l - 6, y: y(v) + 3.5, 'text-anchor': 'end', class: 'axis-text', text: v === 100 ? t('chart.limit') : t('fmt.pct', { n: v }) }))
   }
-  g.push(svg('text', { x: pad.l, y: H - 4, class: 'axis-text', text: fmtAxis(S, weekly) }))
+  for (const [a] of breaks) {
+    const bx = x(a)
+    g.push(
+      svg('line', { x1: bx, x2: bx, y1: pad.t, y2: H - pad.b, class: 'off-break' }),
+      svg('rect', { x: bx - 5, y: H - pad.b - 4, width: 10, height: 8, class: 'off-break-gap' }),
+      svg('path', { d: `M${bx - 5} ${H - pad.b + 4} l3 -8 M${bx + 2} ${H - pad.b + 4} l3 -8`, class: 'off-break-mark' }),
+    )
+  }
+  g.push(svg('text', { x: pad.l, y: H - 4, class: 'axis-text', text: fmtAxis(instantAt(0), weekly) }))
   g.push(svg('text', { x: W - pad.r, y: H - 4, 'text-anchor': 'end', class: 'axis-text', text: fmtAxis(R, weekly) }))
+  const line = p => p.map(([a, b]) => `${x(a).toFixed(1)},${y(b).toFixed(1)}`).join(' ')
   // even pace: from 0 % at the start to 100 % at the reset
-  g.push(svg('line', { x1: x(S), y1: y(0), x2: x(R), y2: y(100), style: 'stroke:var(--axis)', 'stroke-width': 1.5, 'stroke-dasharray': '1.5 3.5', 'stroke-linecap': 'round' }))
+  g.push(svg('polyline', { points: line(even), fill: 'none', style: 'stroke:var(--axis)', 'stroke-width': 1.5, 'stroke-dasharray': '1.5 3.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
   const plot = svg('g', { 'clip-path': `url(#${clipId})` })
   // forecast at your pace, from now until the reset
-  plot.append(svg('line', { x1: x(tNow), y1: y(u), x2: x(R), y2: y(u + ratePerMs * (R - tNow)), style: 'stroke:var(--lc)', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'stroke-linecap': 'round' }))
+  plot.append(svg('polyline', { points: line(forecast), fill: 'none', style: 'stroke:var(--lc)', 'stroke-width': 2, 'stroke-dasharray': '6 4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
   // actual usage
-  plot.append(svg('polyline', { points: pts.map(([a, b]) => `${x(a).toFixed(1)},${y(b).toFixed(1)}`).join(' '), fill: 'none', style: 'stroke:var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }))
+  plot.append(svg('polyline', { points: line(pts), fill: 'none', style: 'stroke:var(--text-primary)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }))
   g.push(svg('defs', {}, svg('clipPath', { id: clipId }, svg('rect', { x: pad.l, y: pad.t - 6, width: W - pad.l - pad.r + 6, height: H - pad.t - pad.b + 6 }))), plot)
   if (l.cap_at) g.push(svg('circle', { cx: x(l.cap_at), cy: y(100), r: 5, style: 'fill:var(--lc);stroke:var(--surface-1)', 'stroke-width': 2 }))
   g.push(svg('circle', { cx: x(tNow), cy: y(u), r: 4.5, style: 'fill:var(--text-primary);stroke:var(--surface-1)', 'stroke-width': 2 }))
@@ -189,18 +212,21 @@ function limitChart(l, tip, W = 360, H = 124) {
   const hit = svg('rect', { x: pad.l, y: 0, width: W - pad.l - pad.r, height: H - pad.b, fill: 'transparent', tabindex: 0 })
   const tipAt = evt => {
     const box = hit.getBoundingClientRect()
-    const frac = evt.clientX !== undefined && evt.type !== 'focus' ? (evt.clientX - box.left) / box.width : (tNow - S) / (R - S)
-    const ts = S + Math.min(1, Math.max(0, frac)) * (R - S)
-    cross.setAttribute('x1', x(ts))
-    cross.setAttribute('x2', x(ts))
+    const frac = evt.clientX !== undefined && evt.type !== 'focus' ? (evt.clientX - box.left) / box.width : fracOf(tNow)
+    const ts = instantAt(frac)
+    const px = pad.l + Math.min(1, Math.max(0, frac)) * (W - pad.l - pad.r)
+    cross.setAttribute('x1', px)
+    cross.setAttribute('x2', px)
     cross.style.visibility = 'visible'
     const past = ts <= tNow
-    const v = past ? valueAtPoints(pts, ts) : u + ratePerMs * (ts - tNow)
+    const v = valueAtPoints(past ? pts : forecast, ts)
+    const near = breaks.find(([a]) => Math.abs(x(a) - px) < 5)
     tip?.show(evt, () => [
       el('div', { class: 'tt-title', text: fmtWhen(ts) }),
       el('div', { class: 'tt-row' }, el('span', { class: 'key', style: `background:${past ? 'var(--text-primary)' : LIGHT_COLOR[l.status]}` }), el('b', { text: pct0(v) }), el('span', { text: t(past ? 'chart.actual' : 'chart.forecast') })),
-      el('div', { class: 'tt-row' }, el('span', { class: 'key', style: 'background:var(--axis)' }), el('b', { text: pct0(((ts - S) / (R - S)) * 100) }), el('span', { text: t('chart.even') })),
-    ])
+      el('div', { class: 'tt-row' }, el('span', { class: 'key', style: 'background:var(--axis)' }), el('b', { text: pct0(valueAtPoints(even, ts)) }), el('span', { text: t('chart.even') })),
+      near ? el('div', { class: 'tt-text', text: t('chart.hidden', { days: dayList(near[0], near[1]) }) }) : null,
+    ].filter(Boolean))
   }
   hit.addEventListener('pointerenter', tipAt)
   hit.addEventListener('pointermove', tipAt)
@@ -215,6 +241,13 @@ function limitChart(l, tip, W = 360, H = 124) {
   return svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('chart.aria', { label: limitLabel(l), pct: pct0(u), text: projectionText(l) }) }, ...g)
 }
 
+// "sábado y domingo": the whole days from a local midnight `a` up to `b`
+function dayList(a, b) {
+  const names = []
+  for (let d = new Date(a); d.getTime() < b; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) names.push(d.toLocaleDateString(locale, { weekday: 'long' }))
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(names)
+}
+export const legendOff = () => svg('svg', { viewBox: '0 0 12 10', 'aria-hidden': 'true', class: 'legend-off' }, svg('path', { d: 'M1 9 l3 -8 M7 9 l3 -8', class: 'off-break-mark' }))
 export const legendLine = (style, dash) =>
   svg('svg', { viewBox: '0 0 18 6', 'aria-hidden': 'true' }, svg('line', { x1: 1, y1: 3, x2: 17, y2: 3, style, 'stroke-width': 2, 'stroke-dasharray': dash, 'stroke-linecap': 'round' }))
 
@@ -242,6 +275,7 @@ export function limitCard(l, { stale = false, tip = null, chartWidth = 360, comp
         el('span', {}, legendLine('stroke:var(--text-primary)'), t('legend.actual')),
         el('span', {}, legendLine('stroke:var(--lc)', '6 4'), t('legend.forecast')),
         el('span', {}, legendLine('stroke:var(--axis)', '1.5 3.5'), t('legend.even')),
+        l.off?.length ? el('span', {}, legendOff(), t('legend.off')) : null,
       ),
       el('p', { text: projectionText(l) }),
     )
@@ -298,4 +332,90 @@ function compactCard(l, { stale, tip, chartWidth }) {
   } else if (l.status === 'idle') kids.push(el('p', { class: 'muted', text: t('limit.idle') }))
   else if (l.status === 'reset') kids.push(el('p', { class: 'muted', text: t('limit.reset') }))
   return el('article', { class: `limit compact ${l.status}${stale ? ' stale' : ''}` }, ...kids)
+}
+
+// The days AI is used on: a dropdown like the provider picker, closed on "Days of use: Mon–Fri",
+// that opens a row of weekday toggles (Monday first) and what they do. `onChange(days)` saves them
+// (a promise; the toggles wait for it); `set(days)` shows the saved ones. Days are JS weekdays,
+// 0 Sunday … 6 Saturday; at least one stays on.
+const WEEK = [1, 2, 3, 4, 5, 6, 0]
+const dayName = (d, weekday) => new Date(2024, 0, 7 + d).toLocaleDateString(locale, { weekday }) // 2024-01-07: a Sunday
+// "lun–vie", "lun, mié, vie", "todos"
+export function daysShort(days) {
+  if (days.length === 7) return t('days.all')
+  const order = WEEK.filter(d => days.includes(d))
+  const name = d => dayName(d, 'short').replace(/\.$/, '')
+  const first = WEEK.indexOf(order[0])
+  const run = order.every((d, i) => WEEK.indexOf(d) === first + i)
+  return run && order.length >= 3 ? `${name(order[0])}–${name(order[order.length - 1])}` : order.map(name).join(', ')
+}
+export function daysPicker(onChange) {
+  let days = [0, 1, 2, 3, 4, 5, 6]
+  let busy = false
+  const value = el('span', { class: 'days-value' })
+  const error = el('p', { class: 'days-error', role: 'status', hidden: true })
+  const buttons = WEEK.map(d =>
+    el('button', {
+      type: 'button',
+      title: dayName(d, 'long'),
+      'aria-label': dayName(d, 'long'),
+      text: dayName(d, 'narrow'),
+      onclick: () => toggle(d),
+    }),
+  )
+  const row = el('div', { class: 'days-row', role: 'group', 'aria-label': t('days.label') }, buttons)
+  // while saving, clicks wait (aria-busy) rather than disabling the buttons: focus stays put
+  const paint = () => {
+    value.textContent = daysShort(days)
+    row.setAttribute('aria-busy', String(busy))
+    buttons.forEach((b, i) => {
+      const on = days.includes(WEEK[i])
+      b.setAttribute('aria-pressed', String(on))
+      b.disabled = on && days.length === 1
+    })
+  }
+  async function toggle(d) {
+    if (busy) return
+    const before = days
+    days = days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort()
+    busy = true
+    error.hidden = true
+    paint()
+    try {
+      await onChange(days)
+    } catch (err) {
+      days = before
+      error.textContent = t('days.error', { msg: String(err?.message ?? err) })
+      error.hidden = false
+    }
+    busy = false
+    paint()
+  }
+  const root = el(
+    'details',
+    { class: 'days' },
+    el('summary', {}, el('span', { class: 'days-label', text: t('days.label') }), value, svg('svg', { viewBox: '0 0 10 6', class: 'days-chevron', 'aria-hidden': 'true' }, svg('path', { d: 'M1 1l4 4 4-4' }))),
+    el(
+      'div',
+      { class: 'days-body' },
+      row,
+      el('p', { class: 'days-hint', text: t('days.hint') }),
+      error,
+    ),
+  )
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && root.open) {
+      root.open = false
+      root.querySelector('summary').focus()
+    }
+  })
+  paint()
+  return {
+    el: root,
+    set(next) {
+      if (busy || !Array.isArray(next) || !next.length) return
+      days = [...next].sort()
+      paint()
+    },
+  }
 }

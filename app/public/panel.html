@@ -9,9 +9,10 @@
   <body>
     <header class="bar">
       <h2 id="title">Usage limits</h2>
-      <button id="refresh" class="ghost" type="button">Refresh now</button>
+      <span id="age" class="age" hidden><span class="dot" aria-hidden="true"></span><span id="age-text"></span></span>
+      <button id="refresh" type="button">Refresh</button>
     </header>
-    <p id="sub" class="sub"><span class="dot" aria-hidden="true"></span><span id="sub-text"></span></p>
+    <div id="days"></div>
     <select id="provider" aria-label="Provider" hidden></select>
     <div id="note" class="note" role="status" hidden></div>
     <div id="cards" class="cards" aria-live="polite"></div>

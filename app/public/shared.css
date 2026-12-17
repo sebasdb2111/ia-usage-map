@@ -42,3 +42,27 @@
 .tooltip .tt-row span:last-child { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tooltip .key { width: 12px; height: 2px; border-radius: 1px; }
 .tooltip .tt-text { margin-top: 4px; color: var(--text-secondary); overflow-wrap: anywhere; }
+/* where the days that don't count were left out of a chart: a faint line and an axis break */
+.off-break { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.5; }
+.off-break-gap { fill: var(--surface-1); }
+.off-break-mark { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-linecap: round; }
+.limit-legend svg.legend-off { width: 12px; height: 10px; }
+/* the days AI is used on: a dropdown like the provider picker, opening a row of weekday toggles */
+.days { border: 1px solid var(--border); border-radius: var(--orca-radius, 8px); background: var(--surface-1); color: var(--text-primary); font-size: 13px; }
+/* as tall as the select beside it, text where the select's starts */
+.days summary { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 10px 4px 14px; cursor: pointer; list-style: none; border-radius: inherit; }
+.days summary::-webkit-details-marker { display: none; }
+.days summary:focus-visible { outline: 2px solid var(--orca-ring, #257de0); outline-offset: 1px; }
+.days:hover { border-color: var(--text-secondary); }
+.days-value { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.days-chevron { flex: none; width: 10px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+.days[open] .days-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .days-chevron { transition: none; } }
+.days-body { display: grid; gap: 8px; padding: 4px 10px 10px 14px; }
+.days-row { display: flex; gap: 4px; }
+.days-row button { flex: 1 1 0; min-width: 0; height: 28px; padding: 0; font-size: 12px; font-weight: 600; }
+.days-row button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
+.days-row button:disabled { opacity: 1; cursor: default; }
+.days-row[aria-busy="true"] button { cursor: progress; }
+.days-hint { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--text-secondary); }
+.days-error { margin: 0; font-size: 12px; color: var(--critical); }
