@@ -2,8 +2,10 @@
 // records), so a restart applies it again and reads only what was added since, instead of parsing
 // every line of every session in the history again. One file per transcript, written once the
 // transcript is quiet. An entry counts only while it still describes its transcript: same file
-// (inode and first bytes), not shorter than what was read, written by this version of the plugin.
-// Anything else is ignored and the transcript is read again, so the cache never changes a figure.
+// (inode; and first bytes, checked only when it was modified since), not shorter than what was
+// read, written by this version of the plugin. Anything else is ignored and the transcript is read
+// again, so the cache never changes a figure. Opening a file can cost a millisecond (antivirus
+// hooks), so an unchanged transcript is never opened.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +34,7 @@ export function createTranscriptCache({ dir, version }) {
     try {
       e = JSON.parse(fs.readFileSync(file, 'utf8'))
       if (e.v !== version || e.path !== p || e.ino !== st.ino || !(e.offset <= st.size)) return null
-      if (headOf(p, e.headLen) !== e.head) return null
+      if (st.mtimeMs !== e.mtime && headOf(p, e.headLen) !== e.head) return null
     } catch {
       return null
     }
@@ -68,7 +70,7 @@ export function createTranscriptCache({ dir, version }) {
           return { ...r, c: i }
         })
         const headLen = Math.min(HEAD, st.size)
-        const entry = { v: version, path: p, ino: st.ino, offset, headLen, head: headOf(p, headLen), cwds, recs: out }
+        const entry = { v: version, path: p, ino: st.ino, mtime: st.mtimeMs, offset, headLen, head: headOf(p, headLen), cwds, recs: out }
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
         const file = fileOf(p)
         const tmp = `${file}.${process.pid}.tmp`

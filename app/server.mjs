@@ -80,7 +80,7 @@ function orcaReadingsPath() {
 const STATE_FILE = path.join(DATA_DIR, 'state.json')
 // What was already read from each transcript (transcript-cache.mjs). A new version of the plugin
 // starts it afresh, as its records may differ.
-const CACHE = createTranscriptCache({ dir: path.join(DATA_DIR, 'cache', 'claude'), version: `1:${APP_VERSION}` })
+const CACHE = createTranscriptCache({ dir: path.join(DATA_DIR, 'cache', 'claude'), version: `2:${APP_VERSION}` })
 // a transcript unchanged this long is quiet: what was read from it goes to the cache
 const QUIET_MS = 5 * 60 * 1000
 const LIMITS_FILE = process.env.LIMITS_FILE || path.join(DATA_DIR, 'limits.json')
@@ -638,11 +638,14 @@ async function initialLoad() {
         deadline = Date.now() + SLICE_MS
       }
       // the rest (a line still being written, what was added meanwhile, or all of it without
-      // threads); a large file is read over several slices
-      while (!readNew(f, deadline)) {
-        S.progress.bytes = bytesDone + f.offset
-        if (!(await pause())) return
-      }
+      // threads); a large file is read over several slices. A file the cache holds whole isn't
+      // opened at all.
+      if (f.offset === c.st.size) f.size = c.st.size
+      else
+        while (!readNew(f, deadline)) {
+          S.progress.bytes = bytesDone + f.offset
+          if (!(await pause())) return
+        }
       if (Date.now() - f.mtime >= QUIET_MS) persist(f)
       bytesDone += c.st.size
       S.progress.done++

@@ -41,10 +41,11 @@ test('a transcript rewritten, cut short or read by another version is not served
     fs.writeFileSync(file, text)
     cache.save(file, text.length, recs(text))
 
-    // same inode and size, other first line
+    // same inode and size, other first line, written later
     const fd = fs.openSync(file, 'r+')
     fs.writeSync(fd, line('z'), 0)
     fs.closeSync(fd)
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 60000))
     assert.equal(cache.load(file, fs.statSync(file)), null)
 
     fs.writeFileSync(file, text)
