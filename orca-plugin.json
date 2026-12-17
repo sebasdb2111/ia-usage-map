@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "ia-usage-map",
   "name": "IA Usage Map",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Know before you run out: a traffic light in the status bar that forecasts your 5-hour and weekly usage limits at your current pace, a summary panel, and a live map of your usage. Reads Orca's own usage readings and your Claude Code and Gemini CLI sessions: no token, no probes.",
   "license": "MIT",
   "author": {
@@ -21,6 +21,11 @@
       "path": "assets/screenshots/panel.png",
       "alt": "The Usage panel in dark and light themes: traffic light, % used, reset, forecast chart and pace for example Claude and Codex limits.",
       "caption": "Every limit at a glance, in Orca's theme."
+    },
+    {
+      "path": "assets/screenshots/days-es.png",
+      "alt": "Días de uso de lunes a viernes con horario, y la previsión semanal de un límite de Claude de ejemplo que se salta noches y fin de semana.",
+      "caption": "Weekly forecasts that skip the days and hours you don’t use AI."
     },
     {
       "path": "assets/screenshots/map.png",
